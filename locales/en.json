@@ -77,7 +77,7 @@
     "diagnostics_intro": "This summary contains no measurements and only the last two characters of the serial number. You can paste it into a support request.",
     "listening_not_confirmed": "No, the sharing is not confirmed",
     "forget": "Forget remembered status",
-    "forget_confirm": "Set alarm, cooking, error and battery status in Homey to unknown? Use this if Homey shows something that is no longer true. Nothing is sent to the stove guard, and measurements and history are kept.",
+    "forget_confirm": "Set alarm, cooking, error, water leak and battery status in Homey to unknown? Use this if Homey shows something that is no longer true. Nothing is sent to the stove guard, and measurements and history are kept.",
     "forget_done": "The status is now unknown until Safera reports something new."
   },
   "category": {

@@ -138,7 +138,9 @@
         text('sr-sample', when(o.lastSampleAt));
         text('sr-quality', tr('repair.quality_' + o.quality));
         text('sr-problem', o.lastRejectedAt ? categoryName(o.lastRejectedCategory) + ', ' + when(o.lastRejectedAt) : tr('repair.none'));
-        document.getElementById('sr-retry').hidden = o.listening === 'listening' || o.listening === 'pending';
+        // Knappen hjelper bare når registreringen har feilet. Mangler bekreftelsen, er det
+        // «Logg inn hos Safera på nytt» som er veien.
+        document.getElementById('sr-retry').hidden = o.listening !== 'registration_failed' && o.listening !== 'not_configured';
       }).catch(function (err) { Homey.alert(message(err)); });
     }
 

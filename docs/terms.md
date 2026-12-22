@@ -22,13 +22,13 @@ It is not a fire alarm, not a safety device and not a replacement for the stove 
 
 Messages depend on the stove guard's Wi-Fi, the internet, Safera Cloud, Athom's webhook service and your Homey. They can be delayed or lost. Measurements arrive once a day. Never rely on the app for the safety of people or property.
 
-Messages are matched to your Homey by the serial number of the stove guard, and Safera does not sign them. A notification from the app is therefore not proof of what happened in the kitchen. See [SECURITY.md](../SECURITY.md).
+Messages are identified only by the serial number of the stove guard, and Safera does not sign them. Someone who knows the serial number could send false messages to your Homey or, with some effort, receive the notifications from your stove guard. A notification from the app is therefore not proof of what happened in the kitchen. Keep the serial number private. See [SECURITY.md](../SECURITY.md).
 
 ## What you share
 
 When you sign in on Safera's page and press Agree and Connect, you ask Safera to send your account details and the data from the stove guards you tick to your own Homey, through Athom's webhook service. What is sent, what the app keeps and how to stop it is described in [privacy.md](privacy.md).
 
-Only share stove guards that are yours. Only use the sign-in window that your own Homey opens.
+Only share stove guards that are yours. Only use the sign-in window that your own Homey opens. One Homey follows at most four stove guards.
 
 Your use of Safera Cloud and of Homey is covered by Safera's and Athom's own terms.
 

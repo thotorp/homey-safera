@@ -19,7 +19,7 @@
   },
   "pair": {
     "welcome_title": "Safera for Homey",
-    "welcome_intro": "Dette kobler en Safera Sense komfyrvakt med Wi-Fi til Homey gjennom Safera Cloud. Homey bare lytter. Den kan aldri styre komfyren, kvittere en alarm eller endre en innstilling.",
+    "welcome_intro": "Dette kobler en Safera Sense-komfyrvakt med Wi-Fi til Homey gjennom Safera Cloud. Homey bare lytter. Den kan aldri styre komfyren, kvittere en alarm eller endre en innstilling.",
     "welcome_live": "Alarmer og matlaging kommer i løpet av sekunder når internett og Safera Cloud virker.",
     "welcome_daily": "Temperatur, luftfuktighet og luftkvalitet kommer én gang i døgnet, like etter midnatt.",
     "welcome_safety": "Homey er en ekstra varslingskanal, ikke en brannalarm. Meldinger kan bli forsinket eller utebli.",
@@ -77,7 +77,7 @@
     "diagnostics_intro": "Denne oppsummeringen inneholder ingen målinger og bare de to siste tegnene i serienummeret. Du kan lime den inn i en supporthenvendelse.",
     "listening_not_confirmed": "Nei, delingen er ikke bekreftet",
     "forget": "Glem husket status",
-    "forget_confirm": "Sette alarm, matlaging, feil og batteristatus i Homey til ukjent? Bruk dette hvis Homey viser noe som ikke lenger stemmer. Ingenting sendes til komfyrvakten, og målinger og historikk beholdes.",
+    "forget_confirm": "Sette alarm, matlaging, feil, vannlekkasje og batteristatus i Homey til ukjent? Bruk dette hvis Homey viser noe som ikke lenger stemmer. Ingenting sendes til komfyrvakten, og målinger og historikk beholdes.",
     "forget_done": "Statusen er nå ukjent til Safera melder noe nytt."
   },
   "category": {

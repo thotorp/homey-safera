@@ -199,6 +199,31 @@ test('app: a confirmation that never became a device is cleaned up', async () =>
   }
 });
 
+test('app: confirmations survive a restart, however long ago the device was paired', async () => {
+  const first = await boot();
+  assert.equal(first.homey.settings.get('confirmed')[DEVICE_ID].paired, true);
+  const realNow = Date.now;
+  try {
+    // Tre uker senere starter appen på nytt. Ved oppstart har ingen enhet rukket å melde seg ennå.
+    Date.now = () => realNow() + 21 * 24 * 3600 * 1000;
+    const context = await start({ env: ENV, settings: first.homey.settings.store });
+    assert.equal(context.app.isConfirmed(DEVICE_ID), true, 'the confirmation is not pruned before the device has started');
+    const device = await createDevice(context, DEVICE_ID);
+    await flush(context.homey);
+    assert.equal(context.app.listeningState(DEVICE_ID), 'listening');
+    assert.equal(device.available, true);
+    assert.deepEqual(context.homey.webhooks.filter((w) => !w.unregistered).map((w) => w.data.$keys), [[DEVICE_ID]]);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('app: a damaged list of confirmations is read defensively', async () => {
+  const settings = { confirmed: { [DEVICE_ID]: { at: Date.now(), paired: true }, 'bad id!': { at: 1, paired: true }, Sense_X: 12345, Sense_Y: null, Sense_Z: { at: 'x' } } };
+  const { app } = await start({ env: ENV, settings });
+  assert.deepEqual(Array.from(app.confirmed.keys()), [DEVICE_ID]);
+});
+
 test('app: several devices starting together cause one registration', async () => {
   const first = await boot();
   await first.share([OTHER_ID, 'Sense_TEST03']);
@@ -544,14 +569,30 @@ test('pair: sign in, share, and only the confirmed unpaired device is offered', 
 });
 
 test('pair: says so when the Homey already follows as many stove guards as it may', async () => {
-  const { driver, share, sendUser } = await boot();
-  await share(['Sense_A1', 'Sense_A2', 'Sense_A3']);
+  const { driver, addDevice, sendUser, app } = await boot();
+  for (const id of ['Sense_A1', 'Sense_A2', 'Sense_A3']) await addDevice(id);
+  assert.equal(app.confirmed.size, MAX_DEVICES);
   const session = createSession();
   await driver.onPair(session);
   const rid = ridOf((await session.emit('start_sign_in')).url);
   await sendUser(rid, ['Sense_ONE_TOO_MANY']);
   assert.deepEqual(await session.emit('get_status'), { state: 'confirmed', available: 0, total: 1, full: true });
   await assert.rejects(() => session.emit('list_devices'), /did not share any new stove guard/);
+  assert.equal(app.isConfirmed('Sense_A1'), true, 'a stove guard in use is never pushed out');
+  await session.emit('disconnect');
+});
+
+test('pair: a confirmation that was never used gives way to a new one', async () => {
+  const { driver, share, sendUser, app } = await boot();
+  await share(['Sense_OLD1', 'Sense_OLD2', 'Sense_OLD3']);
+  assert.equal(app.confirmed.size, MAX_DEVICES);
+  const session = createSession();
+  await driver.onPair(session);
+  const rid = ridOf((await session.emit('start_sign_in')).url);
+  await sendUser(rid, ['Sense_NEW']);
+  assert.deepEqual(await session.emit('get_status'), { state: 'confirmed', available: 1, total: 1, full: false });
+  assert.equal(app.isConfirmed(DEVICE_ID), true, 'the paired device keeps its place');
+  assert.equal(app.confirmed.size, MAX_DEVICES);
   await session.emit('disconnect');
 });
 
@@ -702,10 +743,27 @@ test('repair: signing in again brings back a device whose confirmation was lost'
   assert.equal((await session.emit('get_overview')).listening, 'not_confirmed');
   const rid = ridOf((await session.emit('start_sign_in')).url);
   await sendUser(rid, [OTHER_ID]);
+  assert.equal((await session.emit('get_status')).includesThisDevice, true);
   assert.equal(app.listeningState(OTHER_ID), 'listening');
   assert.equal(lost.available, true);
   assert.ok(hook('wh-dev').data.$keys.includes(OTHER_ID));
+  assert.equal(app.confirmed.get(OTHER_ID).paired, true, 'a repaired device is in use from the start');
   assert.deepEqual(lost.getData(), { id: OTHER_ID });
+  await session.emit('disconnect');
+});
+
+test('repair: success is only reported when Homey really took the stove guard back', async () => {
+  const { driver, addDevice, sendUser, app } = await boot();
+  for (const id of ['Sense_A1', 'Sense_A2', 'Sense_A3']) await addDevice(id);
+  const lost = await addDevice('Sense_FIFTH', { confirmed: false });
+  const session = createSession();
+  await driver.onRepair(session, lost);
+  const rid = ridOf((await session.emit('start_sign_in')).url);
+  await sendUser(rid, ['Sense_FIFTH']);
+  const status = await session.emit('get_status');
+  assert.equal(status.signIn, 'confirmed');
+  assert.equal(status.includesThisDevice, false, 'Safera said yes, but four stove guards are already in use');
+  assert.equal(app.listeningState('Sense_FIFTH'), 'not_confirmed');
   await session.emit('disconnect');
 });
 

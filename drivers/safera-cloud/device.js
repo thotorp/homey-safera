@@ -28,6 +28,8 @@ class SaferaDevice extends Homey.Device {
 
     await this.ensureCapabilities();
     this.homey.app.router.registerDevice(this.deviceId, this);
+    // Enheten finnes. Bekreftelsen fra Safera er dermed i bruk og skal ikke ryddes bort.
+    this.homey.app.markPaired(this.deviceId);
     // Homey må be webhook-tjenesten om meldinger for akkurat dette serienummeret.
     this.homey.app.scheduleSync();
     await this.enqueue(() => this.refresh({ startup: true }));

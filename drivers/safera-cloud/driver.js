@@ -161,7 +161,8 @@ class SaferaDriver extends Homey.Driver {
         ...seen,
         signIn: status.state,
         // Delingen gjelder bare som reparert når DENNE enheten er med. En annen komfyrvakt teller ikke.
-        includesThisDevice: status.devices.some((entry) => entry.id === deviceId),
+        // Og Homey må faktisk ha tatt den imot: er det fullt, hjelper ikke Saferas bekreftelse.
+        includesThisDevice: status.devices.some((entry) => entry.id === deviceId) && app.isConfirmed(deviceId),
         now: Date.now(),
       };
     });

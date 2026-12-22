@@ -97,27 +97,31 @@ test('malformed, unsupported, probe and misrouted messages are counted by catego
 
 test('rate limit holds, then recovers in the next window', async () => {
   const s = setup({ limiter: new RateLimiter({ limit: 2, windowMs: 60000 }) });
-  s.router.registerDevice(DEVICE_ID, s.handler);
-  await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 3, T0)));
-  await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 4, T0 + 1)));
-  assert.equal((await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 1, T0 + 2)))).category, 'rate_limited');
+  // Meldinger som ikke hører til en komfyrvakt vi følger, deler ett felles budsjett.
+  const junk = (i) => dev(eventBody('Sense_NOBODY', 1, T0 + i));
+  assert.equal((await s.router.handleMessage('device', junk(1))).category, 'unknown_device');
+  assert.equal((await s.router.handleMessage('device', junk(2))).category, 'unknown_device');
+  assert.equal((await s.router.handleMessage('device', junk(3))).category, 'rate_limited');
   s.advance(61);
-  assert.equal((await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 1, T0 + 2)))).ok, true);
+  assert.equal((await s.router.handleMessage('device', junk(4))).category, 'unknown_device');
 });
 
-test('one flooded stove guard cannot starve another', async () => {
-  const s = setup({ deviceLimit: 3 });
+test('one flooded stove guard cannot starve another, or a sign-in', async () => {
+  const s = setup({ deviceLimit: 3, limiter: new RateLimiter({ limit: 5 }) });
   const other = { events: [] };
   s.router.registerDevice(DEVICE_ID, s.handler);
   s.router.registerDevice(OTHER_ID, { onSaferaEvent: async (e) => { other.events.push(e); }, onSaferaDaylog: async () => {} });
   let limited = 0;
-  for (let i = 0; i < 20; i++) {
-    const result = await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 6, T0 + i)));
-    if (result.category === 'rate_limited') limited += 1;
+  // Tusen meldinger adressert til én komfyrvakt, både gyldige og søppel.
+  for (let i = 0; i < 1000; i++) {
+    const body = i % 2 ? eventBody(DEVICE_ID, 6, T0 + i) : { data: { id: DEVICE_ID, junk: i } };
+    if ((await s.router.handleMessage('device', dev(body))).category === 'rate_limited') limited += 1;
   }
-  assert.equal(limited, 17);
+  assert.equal(limited, 997);
   assert.equal((await s.router.handleMessage('device', dev(eventBody(OTHER_ID, 1, T0)))).ok, true);
   assert.equal(other.events[0].kind, 'alarm_raised', 'the alarm from the other stove guard still gets through');
+  const rid = s.router.openSession();
+  assert.equal((await s.router.handleMessage('user', dev(userBody([OTHER_ID], rid)))).ok, true, 'and so does a sign-in');
 });
 
 test('a paired serial that Safera never confirmed is treated as unknown', async () => {

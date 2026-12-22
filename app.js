@@ -45,11 +45,14 @@ class SaferaApp extends Homey.App {
     // Serienumrene Safera har bekreftet delt med akkurat denne Homeyen, med tidspunkt.
     // Bare disse lytter vi etter. Et serienummer som bare er tastet inn eller gjettet, kommer aldri hit.
     const savedConfirmed = this.homey.settings.get(SETTING_CONFIRMED);
-    this.confirmed = new Map(
-      savedConfirmed && typeof savedConfirmed === 'object'
-        ? Object.entries(savedConfirmed).filter(([id, at]) => validDeviceId(id) && typeof at === 'number').slice(0, MAX_DEVICES)
-        : [],
-    );
+    this.confirmed = new Map();
+    if (savedConfirmed && typeof savedConfirmed === 'object') {
+      for (const [id, entry] of Object.entries(savedConfirmed)) {
+        if (this.confirmed.size >= MAX_DEVICES) break;
+        if (!validDeviceId(id) || !entry || typeof entry.at !== 'number') continue;
+        this.confirmed.set(id, { at: entry.at, paired: entry.paired === true });
+      }
+    }
 
     this.webhooks = new WebhookManager({
       createWebhook: (id, secret, data) => this.homey.cloud.createWebhook(id, secret, data),
@@ -196,13 +199,43 @@ class SaferaApp extends Homey.App {
     let changed = false;
     for (const id of ids) {
       if (!validDeviceId(id)) continue;
-      if (!this.confirmed.has(id) && this.confirmed.size >= MAX_DEVICES) continue;
-      this.confirmed.set(id, now);
+      const existing = this.confirmed.get(id);
+      if (existing) {
+        existing.at = now;
+        changed = true;
+        continue;
+      }
+      // Er det fullt, må en bekreftelse som aldri ble til en enhet vike. En som er i bruk, røres ikke.
+      if (this.confirmed.size >= MAX_DEVICES && !this.evictUnpaired()) continue;
+      // En enhet som alt finnes i Homey og bekreftes på nytt (reparasjon), er i bruk fra første stund.
+      this.confirmed.set(id, { at: now, paired: this.router.pairedIds().includes(id) });
       changed = true;
     }
     if (!changed) return;
     this.saveConfirmed();
     this.scheduleSync();
+  }
+
+  /** Fjerner den eldste bekreftelsen som ikke hører til en enhet. Gir false når alle er i bruk. */
+  evictUnpaired() {
+    let oldest = null;
+    for (const [id, entry] of this.confirmed) {
+      if (!entry.paired && (oldest === null || entry.at < this.confirmed.get(oldest).at)) oldest = id;
+    }
+    if (oldest === null) return false;
+    this.confirmed.delete(oldest);
+    return true;
+  }
+
+  /**
+   * En enhet med dette serienummeret finnes i Homey. Fra nå av er bekreftelsen varig: den skal
+   * overleve omstarter og ryddes bare bort når enheten slettes.
+   */
+  markPaired(deviceId) {
+    const entry = this.confirmed.get(deviceId);
+    if (!entry || entry.paired) return;
+    entry.paired = true;
+    this.saveConfirmed();
   }
 
   /** Enheten er slettet i Homey. Da skal vi heller ikke lytte etter den lenger. */
@@ -211,12 +244,15 @@ class SaferaApp extends Homey.App {
     this.scheduleSync();
   }
 
+  /**
+   * Rydder bort bekreftelser som aldri ble til en enhet. Merket `paired` er lagret, så dette
+   * avhenger ikke av hvilke enheter som tilfeldigvis har rukket å starte når det kjøres.
+   */
   pruneConfirmed() {
     const now = Date.now();
-    const paired = new Set(this.router.pairedIds());
     let changed = false;
-    for (const [id, at] of this.confirmed) {
-      if (!paired.has(id) && now - at > UNPAIRED_CONFIRMATION_TTL_MS) {
+    for (const [id, entry] of this.confirmed) {
+      if (!entry.paired && now - entry.at > UNPAIRED_CONFIRMATION_TTL_MS) {
         this.confirmed.delete(id);
         changed = true;
       }

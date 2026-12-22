@@ -264,14 +264,19 @@ test('alarm: a late clear never overrides a newer raise', () => {
   assert.equal(triggers(r).includes('cooking_alarm_cleared'), false);
 });
 
-test('nothing can be dated into the future and shadow what comes next', () => {
-  // En klarering datert fem minutter fram (innenfor det som godtas) settes til mottakstidspunktet.
-  let r = applyEvent(createState(), ev(21, T0 + 300, T0));
-  assert.equal(r.state.alarm.since, T0 * 1000);
-  // En ekte alarm ett sekund senere slipper derfor gjennom og utløser kortet.
-  r = applyEvent(r.state, ev(1, T0 + 1));
-  assert.equal(r.state.alarm.state, 'active');
-  assert.deepEqual(triggers(r), ['cooking_alarm_raised', 'safera_event_received']);
+test('order follows the stove guard\'s own clock, also when it runs ahead of Homey', () => {
+  // Komfyrvaktens klokke går to minutter foran. Alarmen kommer fram med en gang.
+  const skew = 120;
+  let r = applyEvent(createState(), ev(1, T0 + skew, T0 + 1));
+  assert.equal(r.state.alarm.since, (T0 + skew) * 1000, 'the device time is kept, not replaced by the time of arrival');
+  assert.equal(r.live, true);
+  // En kvittering fra ETT MINUTT FØR alarmen leveres sent, etter alarmen.
+  r = applyEvent(r.state, ev(21, T0 - 60 + skew, T0 + 5));
+  assert.equal(r.state.alarm.state, 'active', 'an older clear that arrives late does not silence the newer alarm');
+  assert.equal(triggers(r).includes('cooking_alarm_cleared'), false);
+  // Den ekte kvitteringen etterpå virker.
+  r = applyEvent(r.state, ev(21, T0 + 30 + skew, T0 + 31));
+  assert.equal(r.state.alarm.state, 'clear');
 });
 
 test('event time: once the basis is proven, a late event is not mistaken for a live one', () => {
@@ -378,16 +383,21 @@ test('total reset: what was remembered becomes unknown, never clear', () => {
 
 test('forget: every aspect becomes unknown, measurements stay', () => {
   let state = applyEvent(createState(), ev(1, T0)).state;
+  state = applyEvent(state, ev(3, T0 + 7200, T0 + 2, { timezone: 7200 })).state;
   state = applyDaylog(state, log({ endUtcSec: T0 + 100 }, T0 + 160)).state;
-  const forgotten = forgetAspects(state, (T0 + 500) * 1000);
+  assert.equal(state.eventBasis, 'local');
+  const forgotten = forgetAspects(state, (T0 + 3600) * 1000);
   for (const key of ['alarm', 'cooking', 'error', 'water', 'battery']) assert.equal(forgotten[key].state, 'unknown');
   assert.equal(forgotten.daylog.latest.temperature, 21.97);
+  assert.equal(forgotten.eventBasis, null, 'a wrongly proven time basis can be corrected from Repair');
   assert.equal(state.alarm.state, 'active', 'the input is not mutated');
-  // Noe som skjedde FØR glemmingen, men leveres etterpå, får ikke vekke det gamle til live.
-  const stale = applyEvent(forgotten, ev(21, T0 + 400, T0 + 600));
+  // Noe gammelt som leveres etterpå, får ikke vekke det gamle til live.
+  const stale = applyEvent(forgotten, ev(21, T0 + 600, T0 + 3700));
   assert.equal(stale.state.alarm.state, 'unknown');
-  const fresh = applyEvent(forgotten, ev(1, T0 + 700));
-  assert.equal(fresh.state.alarm.state, 'active');
+  // Men en ekte alarm like etterpå virker, også når komfyrvaktens klokke går noen minutter etter Homeys.
+  const behind = applyEvent(forgotten, ev(1, T0 + 3600 - 300, T0 + 3610));
+  assert.equal(behind.state.alarm.state, 'active');
+  assert.ok(triggers(behind).includes('cooking_alarm_raised'));
 });
 
 test('events in the same second: the one that arrived last decides', () => {
@@ -403,9 +413,67 @@ test('events in the same second: the one that arrived last decides', () => {
 
 test('raises are remembered in a bounded list and survive a restart', () => {
   let state = createState();
-  for (let i = 0; i < 30; i++) state = applyEvent(state, ev(1, T0 + i * 10)).state;
-  assert.equal(state.raises.length, 20);
-  assert.equal(state.raises[19], (T0 + 290) * 1000);
+  for (let i = 0; i < 80; i++) state = applyEvent(state, ev(1, T0 + i * 10)).state;
+  assert.equal(state.raises.length, 64);
+  assert.equal(state.raises[63], (T0 + 790) * 1000);
   assert.deepEqual(reviveState(JSON.parse(JSON.stringify(state))).raises, state.raises);
   assert.deepEqual(reviveState({ v: 1, raises: 'x' }).raises, []);
+});
+
+test('one forged event cannot make every later real alarm look old', () => {
+  // En falsk hendelse «beviser» lokal tid: UTC-tolkningen ville ligget to timer inn i framtiden.
+  let r = applyEvent(createState(), ev(6, T0 + 7200, T0 + 2, { timezone: 7200 }));
+  assert.equal(r.state.eventBasis, 'local');
+  // Ekte alarm med UTC-tid, levert i løpet av sekunder. Den skal være fersk og utløse kortet.
+  r = applyEvent(r.state, ev(1, T0 + 600, T0 + 602, { timezone: 7200 }));
+  assert.equal(r.live, true);
+  assert.equal(r.state.alarm.since, (T0 + 600) * 1000);
+  assert.deepEqual(triggers(r), ['cooking_alarm_raised', 'safera_event_received']);
+});
+
+test('daylog: the missed alarm itself still triggers when its event arrives after the log', () => {
+  let state = applyEvent(applyEvent(createState(), ev(1, T0 - 3600)).state, ev(21, T0 - 3000)).state;
+  const end = T0 + 24 * HOUR;
+  // Alarmen gikk ti minutter før midnatt. Døgnloggen kommer først, hendelsen ett minutt senere.
+  state = applyDaylog(state, log({ endUtcSec: end, alarms: 1 }, end + 60)).state;
+  assert.equal(state.alarm.state, 'unknown');
+  const r = applyEvent(state, ev(1, end - 600, end + 120));
+  assert.equal(r.state.alarm.state, 'active');
+  assert.equal(r.live, true);
+  assert.ok(triggers(r).includes('cooking_alarm_raised'), 'the real alarm is not thrown away as older than the log');
+});
+
+test('daylog: one alarm is one alarm, whichever of Safera\'s two alarm events we received', () => {
+  const end = T0 + 24 * HOUR;
+  // Bare «strøm kuttet» (kode 2) kom fram, ikke kode 1. Det er likevel en alarm vi har sett.
+  let state = applyEvent(createState(), ev(2, T0 + 3600)).state;
+  state = applyEvent(state, ev(21, T0 + 3700)).state;
+  assert.equal(applyDaylog(state, log({ endUtcSec: end, alarms: 1 }, end + 60)).state.alarm.state, 'clear');
+  // Kode 1 og kode 2 femten sekunder senere er SAMME alarm. To alarmer i loggen betyr én tapt.
+  state = applyEvent(createState(), ev(1, T0 + 3600)).state;
+  state = applyEvent(state, ev(2, T0 + 3615)).state;
+  state = applyEvent(state, ev(21, T0 + 3700)).state;
+  assert.equal(applyDaylog(state, log({ endUtcSec: end, alarms: 1 }, end + 60)).state.alarm.state, 'clear');
+  assert.equal(applyDaylog(state, log({ endUtcSec: end, alarms: 2 }, end + 60)).state.alarm.state, 'unknown');
+});
+
+test('total reset also guards what was already unknown against older events', () => {
+  let r = applyEvent(createState(), ev(9, T0 + 600));
+  assert.equal(r.state.alarm.since, (T0 + 600) * 1000);
+  // En alarm fra FØR tilbakestillingen leveres sent. Den legger seg ikke oppå.
+  r = applyEvent(r.state, ev(1, T0 + 300, T0 + 700));
+  assert.equal(r.state.alarm.state, 'unknown');
+  r = applyEvent(r.state, ev(1, T0 + 900));
+  assert.equal(r.state.alarm.state, 'active');
+});
+
+test('battery: an old log can raise a warning but cannot say the battery is fine', () => {
+  const old = applyDaylog(createState(), log({ endUtcSec: T0 }, T0 + 10 * 24 * HOUR));
+  assert.equal(old.state.battery.state, 'unknown', 'a ten day old log says nothing about the battery now');
+  assert.equal(caps.toCapabilityValues(old.state, (T0 + 10 * 24 * HOUR) * 1000).safera_alarm_battery, null);
+  const oldLow = applyDaylog(createState(), log({ endUtcSec: T0, miuFailures: 1 << 9 }, T0 + 10 * 24 * HOUR));
+  assert.equal(oldLow.state.battery.state, 'low');
+  assert.equal(triggers(oldLow).includes('battery_warning_received'), false);
+  const onTime = applyDaylog(createState(), log({ endUtcSec: T0 }, T0 + 60));
+  assert.equal(onTime.state.battery.state, 'ok');
 });

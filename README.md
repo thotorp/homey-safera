@@ -8,7 +8,7 @@ An unofficial, read-only Homey Pro app for Safera Sense stove guards with Wi-Fi.
 
 This is a community project. It is not made, endorsed or supported by Safera Oy.
 
-> **Status: nothing has been verified against a real Safera account or a real stove guard.** The app is built from Safera's own documentation of the "API connection" in Safera Cloud and from Homey's documentation of cloud webhooks, and it passes its automated tests. No real message from Safera has reached it yet. The developer does not own a Safera stove guard, so the first real test will be done with a friend's account and with her consent. The developer setup described at the bottom of this page has not been performed yet either. See [docs/cloud-research.md](docs/cloud-research.md) for exactly what is documented and what is still unknown.
+> **Status: nothing has been verified against a real Safera account or a real stove guard.** The app is built from Safera's own documentation of the "API connection" in Safera Cloud and from Homey's documentation of cloud webhooks, and it passes its automated tests. No real message from Safera has reached it yet. Pairing depends on two details that only a real sign-in can settle: that Safera sends its messages with `data` as a JSON object, which Homey's routing needs, and that Safera's message after **Connect** lists the shared stove guards as plain serial numbers. If either is different, nobody can pair until the app is changed. The developer does not own a Safera stove guard, so the first real test will be done with a friend's account and with her consent. The developer setup described at the bottom of this page has not been performed yet either. See [docs/cloud-research.md](docs/cloud-research.md) for exactly what is documented and what is still unknown.
 
 ## Safety
 
@@ -24,15 +24,18 @@ The app only reads. It cannot switch the stove, silence or acknowledge an alarm,
 | Cooking started and ended | Within seconds (Safera reports cooking after a few minutes on the hob) | Cooking in progress, Flow triggers, condition |
 | Device error raised and resolved | Within seconds | Device error, Flow triggers, condition |
 | Battery warning | Within seconds, or with the daily log | Battery warning, Flow trigger, condition |
-| Water leak under the stove (with power control unit) | Within seconds | Water alarm with Homey's standard cards |
+| Water leak under the stove (leak sensor on the power control unit) | Within seconds | Water alarm with Homey's standard cards. It appears on the device after the first water event has arrived, not before |
 | Other events (button presses, stove not used, unusual use, connection tests) | Within seconds | One generic Flow trigger with code and name |
 | Temperature and humidity | Once a day, shortly after midnight | Latest value with its real time of measurement |
 | eCO₂, PM2.5, TVOC, air quality index | Once a day, only on models that have the sensors | Added automatically after the first daily log that contains them |
-| Cooking time, alarm count, stove energy (with power control unit) | Once a day | Daily values, logged in Insights |
+| Cooking time and alarm count | Once a day | Daily values, logged in Insights |
+| Stove energy (with power control unit) | Once a day | Daily value, logged in Insights. Added after the first daily log that reports a paired power control unit |
 
-Measurements come once a day because that is how Safera delivers them. Homey cannot ask for newer values. The 48 half-hour samples of each day are not written to Insights, since Homey cannot store them with their real timestamps. Insights gets one point per day.
+Measurements come once a day because that is how Safera delivers them. Homey cannot ask for newer values. The 48 half-hour samples of each day are not written to Insights, since Homey cannot store them with their real timestamps. Insights gets one point per day. A daily log that reaches Homey more than 36 hours after the end of the day it covers is treated as history: it is not shown as the latest measurement and gives no Insights point.
 
-Everything starts as unknown. The alarm status becomes known after the first alarm event or the first full daily log without alarms, and measurements appear after the first night. An active alarm is never cleared by silence, only by Safera reporting that it was cleared.
+Everything starts as unknown. The alarm status becomes known after the first alarm event, or after the first full daily log without alarms that is delivered within six hours of the end of its day. Measurements appear after the first night. An active alarm is never cleared by silence or by a daily log, only by Safera reporting that it was cleared.
+
+When in doubt the app shows unknown, never clear. If a daily log reports more stove alarms than Homey received alarm events for, a status of "clear" becomes unknown. When Safera reports that the stove guard was reset, everything Homey remembered about alarm, cooking, error, water and battery becomes unknown. If Homey shows something you know is no longer true, **Forget remembered status** in Repair sets alarm, cooking, error, water and battery to unknown until Safera reports something new.
 
 ### Support matrix
 
@@ -43,7 +46,7 @@ Everything starts as unknown. The alarm status becomes known after the first ala
 | Sense Integral, RørosHetta | Unknown |
 | Sense BT and other models without Wi-Fi | Not supported. They cannot reach Safera Cloud |
 
-Homey Pro with firmware 12.0.0 or newer. Homey Cloud is not supported.
+Homey Pro with firmware 12.0.0 or newer. Homey Cloud is not supported. One Homey follows at most four stove guards.
 
 ## Setup
 
@@ -56,6 +59,8 @@ You need a Safera Cloud account with the stove guard already added to it. You cr
 5. Back in Homey, choose the device.
 
 Homey never sees your Safera password. The sign-in must be completed within half an hour.
+
+Homey offers only the stove guards that Safera confirms as shared after you press **Connect**. Signing in and pressing Agree is not enough. A Homey follows at most four stove guards. To add a fifth, delete one of the others in Homey first.
 
 When you press Agree, Safera sends a "User info" message with your account details (email address, phone number, name, city, country) and the list of your stove guards. The app reads only the device ids and names and discards the rest. See [docs/privacy.md](docs/privacy.md).
 
@@ -77,7 +82,9 @@ When you press Agree, Safera sends a "User info" message with your account detai
 | Sensor data is arriving again | Age of last measurement (min) |
 | Any Safera event was received | Time of event, Delivery delay (s), Event code, Event name, Parameter |
 
-Standard cards for temperature, humidity and the alarms are provided by Homey. An event that reaches Homey more than one hour after it happened updates the state but fires no card.
+An event that reaches Homey more than one hour after it happened updates the state but does not fire the app's cards above. "A daily log was received" fires for every new daily log, also one that is delivered late. Its delay tag tells how late.
+
+Standard cards for temperature, humidity, the stove alarm and the water alarm are provided by Homey. Homey's own "alarm turned on" and "alarm turned off" cards fire whenever the value in Homey changes, **also for an event that is delivered late**. The app's cards do not. Use the app's cards when it matters that something is happening now.
 
 ### And
 
@@ -112,11 +119,15 @@ Open the device, **Settings**, **Repair**. The texts below are the ones the app 
 | What you see | What to do |
 |---|---|
 | "The app is not ready yet", or the device is unavailable with "This version of the app is not fully set up, so nothing from Safera can be received." | The installed build lacks its configuration. Update the app. If it continues, contact the developer |
-| The device is unavailable with "Homey could not start listening for messages from Safera." | Check that Homey is online, then open Repair and press **Start listening again** |
+| The device is unavailable with "Homey could not start listening for messages from Safera." | Check that Homey is online. Homey tries again by itself, first after 30 seconds and then at growing intervals up to 15 minutes. To try at once, open Repair and press **Start listening again**. While this lasts, none of the stove guards on this Homey are received |
+| The device is unavailable with "Safera has not confirmed that this stove guard is shared with this Homey." | Open Repair, press **Sign in to Safera again**, tick this stove guard and press Connect |
+| Homey shows an alarm, cooking, an error or a battery warning that is no longer true | Open Repair and press **Forget remembered status**. The status becomes unknown until Safera reports something new. Nothing is sent to the stove guard |
 | "Waiting for you to sign in at Safera…", later "Still nothing from Safera." | Complete all the steps in the Safera window. If it was closed, press **Open Safera again** |
-| "You are signed in. Now tick your stove guard on Safera's page and press Connect." | Do that in the Safera window. If Homey never moves on, press **I have pressed Connect** |
+| "You are signed in. Now tick your stove guard on Safera's page and press Connect." | Do that in the Safera window. Homey moves on only when Safera confirms the sharing. If the window was closed, press **Open Safera again** |
 | "Safera reports that no stove guard was shared." | Open Safera again, tick your stove guard and press Connect |
 | "The stove guards you shared are already added to Homey." | Nothing to add. Close the wizard |
+| "Homey can follow at most 4 stove guards. Remove one in Homey before adding another." | Delete one of the Safera devices in Homey, then start again |
+| "Homey could not start listening for the answer from Safera." | Check that Homey is online and try again |
 | "This took more than half an hour, so the sign-in has expired. Start again." | Press **Sign in to Safera** again |
 | "Safera did not share any new stove guard with Homey." | Go back, sign in, tick the stove guard and press Connect |
 | No measurements | They come once a day. Check again the next morning |
@@ -129,9 +140,14 @@ Details: [docs/repair.md](docs/repair.md).
 
 ## Privacy and security
 
-Data flows from Safera Cloud to Athom's webhook service (webhooks.athom.com) and from there to your own Homey. The developer runs no server and receives nothing, but is the "partner" named on Safera's consent page, because the app uses one API connection in Safera Cloud that the developer has created for all users. See [docs/privacy.md](docs/privacy.md) and [docs/terms.md](docs/terms.md).
+Data flows from Safera Cloud to Athom's webhook service (webhooks.athom.com) and from there to your own Homey. The developer runs no server and no message is sent to him, but he is the "partner" named on Safera's consent page, because the app uses one API connection in Safera Cloud that he has created for all users. As owner of the two webhooks he can look at the last request each one received in Athom's developer tools. See [docs/privacy.md](docs/privacy.md) and [docs/terms.md](docs/terms.md).
 
-**Known weakness.** The serial number of the stove guard is the only thing that ties a message to your Homey, and Safera does not sign its messages. Someone who knows your serial number and the app's webhook address can send false events to your Homey. Someone who also extracts the webhook secret from the app can receive your stove guard's events. The app cannot control the stove guard, so the damage is limited to false, hidden or overheard notifications. This cannot be closed fully unless Safera starts signing its messages. Details: [SECURITY.md](SECURITY.md).
+**Known weakness.** Safera does not sign its messages, so the app cannot prove where a message comes from. A stove guard's messages are identified only by its serial number.
+
+- **Overhearing.** Someone who has this app on their own Homey and knows your serial number can receive your stove guard's events and daily logs, as long as you have shared the stove guard with this app's connection. They do it by sending a forged user info message with their own one-time code and your serial number, which makes the genuine app on their Homey confirm and pair it. This needs no secret from the app. The user webhook address can be learned, and the one-time code is visible in the sign-in link.
+- **False events.** Anyone who knows your serial number and the device webhook address can send false events and daily logs to your Homey, for example a false alarm or a false "alarm cleared".
+
+What the app does to limit both: a Homey listens only for serial numbers that were confirmed as shared in a sign-in opened on that Homey, at most four stove guards per Homey, a separate rate limit for each stove guard, a size limit, a checksum on daily logs, duplicates are ignored, nothing dated more than ten minutes ahead is accepted, and the app is read-only, so the damage is limited to false, hidden or overheard notifications. None of this prevents the two cases above. **Only signed webhooks from Safera can close them.** Keep your serial number private. Details: [SECURITY.md](SECURITY.md).
 
 ---
 
@@ -152,10 +168,12 @@ Create two webhooks at <https://tools.developer.homey.app/webhooks>:
 
 Note the id and the secret of each.
 
+A webhook has one key path, which is why two webhooks are needed. Sending to a webhook needs no secret. The secret only guards registration, and it reaches every Homey that installs the app. These statements are researched from Athom's documentation and have not been tested here.
+
 ### 2. One API connection in Safera Cloud
 
 1. Sign in at <https://cloud.safera.com/>. The account needs a verified email address.
-2. Open **Advanced settings** at the bottom of the page, then **Settings**. Under the heading **API**, press **Create new API connection**. Safera's consent page shows users the name of the partner they share with, most likely this name, so call it Homey or similar.
+2. Open **Advanced settings** at the bottom of the page, then **Settings**. Under the heading **API**, press **Create new API connection**. Give it a name that users will recognise, for example "Safera for Homey (community app)". Safera's consent page shows users the name of the partner they share with, and this name is most likely what it shows.
 3. In the connection's **Settings** tab, fill in the three addresses and save:
 
    | Field | Address |
@@ -188,11 +206,18 @@ Copy `env.example.json` to `env.json` and fill in:
 
 `env.json` is ignored by git and must never be committed. If your Homey does not deliver `env.json` with `homey app run --remote`, the app also reads app settings with the same names in lower case (`webhook_device_id` and so on), and an optional ignored file `lib/local-config.js` that exports the same six names.
 
-A build without all six values still starts, but pairing shows "The app is not ready yet" and devices become unavailable.
+A build without all six values still starts, but it is limited:
+
+| Missing | Result |
+|---|---|
+| Any of the four webhook values | Nothing can be received. Devices are unavailable, and pairing shows "The app is not ready yet" |
+| Only `SAFERA_SID` or `SAFERA_TOKEN` | Devices that are already paired keep receiving. Nobody can sign in to Safera: pairing shows "The app is not ready yet", so no new stove guard can be paired, and "Sign in to Safera again" in Repair does not work |
 
 ### 4. First real test
 
 See [docs/testing.md](docs/testing.md). It needs a person who owns a Safera stove guard and agrees to take part.
+
+To see what Safera really sent, also when no Homey received it, use **Trigger count** and **View last request** on each webhook in Homey Developer Tools (researched, not yet used by this project). Diagnostics in the app (`lastShapes`) can only be read once a device is paired.
 
 ## Development
 

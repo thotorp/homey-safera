@@ -256,3 +256,15 @@ test('setup: masking hides identifiers', () => {
   assert.equal(setup.maskId('abc'), '••••');
   assert.equal(setup.maskId(undefined), '');
 });
+
+test('events: on-time delivery beats an earlier proof, so one bad event cannot age every alarm', () => {
+  const received = 1_800_000_000_000;
+  const sec = received / 1000;
+  // Grunnlaget er (feilaktig) låst til lokal tid. En ekte hendelse med UTC-tid kommer i tide.
+  assert.deepEqual(resolveEventTime(sec - 3, 7200, received, 'local'), { observedAt: received - 3000, basis: 'utc', proven: false });
+  // Og motsatt vei.
+  assert.deepEqual(resolveEventTime(sec - 3 + 7200, 7200, received, 'utc'), { observedAt: received - 3000, basis: 'local', proven: true });
+  // Låsen brukes bare når ingen av tolkningene ser ut som en levering i tide.
+  assert.equal(resolveEventTime(sec - 40 * 60, 7200, received, 'local').basis, 'local');
+  assert.equal(resolveEventTime(sec - 40 * 60, 7200, received, 'utc').basis, 'utc');
+});

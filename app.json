@@ -1,0 +1,995 @@
+{
+  "id": "com.thomastorp.safera",
+  "version": "0.1.0",
+  "compatibility": ">=12.0.0",
+  "sdk": 3,
+  "platforms": [
+    "local"
+  ],
+  "brandColor": "#1E6FB8",
+  "name": {
+    "en": "Safera",
+    "no": "Safera"
+  },
+  "description": {
+    "en": "Follow your stove guard in Homey with alarms, cooking and air quality",
+    "no": "Følg komfyrvakten i Homey med alarmer, matlaging og luftkvalitet"
+  },
+  "category": [
+    "security"
+  ],
+  "permissions": [],
+  "images": {
+    "small": "/assets/images/small.png",
+    "large": "/assets/images/large.png",
+    "xlarge": "/assets/images/xlarge.png"
+  },
+  "author": {
+    "name": "Thomas Torp",
+    "email": "thotorp@gmail.com"
+  },
+  "contributing": {
+    "donate": {
+      "paypal": {
+        "username": "torpthomas"
+      },
+      "githubSponsors": {
+        "username": "thotorp"
+      }
+    }
+  },
+  "homepage": "https://github.com/thotorp/homey-safera",
+  "source": "https://github.com/thotorp/homey-safera",
+  "support": "https://github.com/thotorp/homey-safera/issues",
+  "bugs": {
+    "url": "https://github.com/thotorp/homey-safera/issues"
+  },
+  "capabilities": {
+    "safera_cooking": {
+      "title": {
+        "en": "Cooking in progress",
+        "no": "Matlaging pågår"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "boolean",
+      "insights": true,
+      "icon": "/assets/cooking.svg",
+      "insightsTitleTrue": {
+        "en": "Cooking started",
+        "no": "Matlaging startet"
+      },
+      "insightsTitleFalse": {
+        "en": "Cooking ended",
+        "no": "Matlaging avsluttet"
+      }
+    },
+    "safera_alarm_error": {
+      "title": {
+        "en": "Device error",
+        "no": "Enhetsfeil"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "boolean",
+      "insights": true,
+      "icon": "/assets/error.svg",
+      "insightsTitleTrue": {
+        "en": "Device error reported",
+        "no": "Enhetsfeil meldt"
+      },
+      "insightsTitleFalse": {
+        "en": "Device error resolved",
+        "no": "Enhetsfeil rettet"
+      }
+    },
+    "safera_alarm_battery": {
+      "title": {
+        "en": "Battery warning",
+        "no": "Batterivarsel"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "boolean",
+      "insights": true,
+      "icon": "/assets/battery.svg",
+      "insightsTitleTrue": {
+        "en": "Battery warning received",
+        "no": "Batterivarsel mottatt"
+      },
+      "insightsTitleFalse": {
+        "en": "Battery warning gone",
+        "no": "Batterivarsel borte"
+      }
+    },
+    "safera_tvoc": {
+      "title": {
+        "en": "TVOC",
+        "no": "TVOC"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "number",
+      "units": {
+        "en": "µg/m³",
+        "no": "µg/m³"
+      },
+      "decimals": 0,
+      "insights": true,
+      "icon": "/assets/tvoc.svg"
+    },
+    "safera_aqi": {
+      "title": {
+        "en": "Air quality index",
+        "no": "Luftkvalitetsindeks"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "number",
+      "decimals": 0,
+      "insights": true,
+      "icon": "/assets/aqi.svg"
+    },
+    "safera_cooking_minutes_day": {
+      "title": {
+        "en": "Cooking time, last day",
+        "no": "Matlagingstid, siste døgn"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "number",
+      "units": {
+        "en": "min",
+        "no": "min"
+      },
+      "decimals": 0,
+      "insights": true,
+      "icon": "/assets/cooking-time.svg"
+    },
+    "safera_cooking_energy_day": {
+      "title": {
+        "en": "Stove energy, last day",
+        "no": "Komfyrenergi, siste døgn"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "number",
+      "units": {
+        "en": "kWh",
+        "no": "kWh"
+      },
+      "decimals": 2,
+      "insights": true,
+      "icon": "/assets/energy.svg"
+    },
+    "safera_alarm_count_day": {
+      "title": {
+        "en": "Alarms, last day",
+        "no": "Alarmer, siste døgn"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "number",
+      "decimals": 0,
+      "insights": true,
+      "icon": "/assets/alarm-count.svg"
+    },
+    "safera_data_quality": {
+      "title": {
+        "en": "Sensor data",
+        "no": "Sensordata"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "enum",
+      "insights": false,
+      "icon": "/assets/quality.svg",
+      "values": [
+        {
+          "id": "fresh",
+          "title": {
+            "en": "Fresh",
+            "no": "Ferske"
+          }
+        },
+        {
+          "id": "delayed",
+          "title": {
+            "en": "Delayed (daily delivery)",
+            "no": "Forsinket (daglig levering)"
+          }
+        },
+        {
+          "id": "stale",
+          "title": {
+            "en": "Stale",
+            "no": "Utdaterte"
+          }
+        },
+        {
+          "id": "unknown",
+          "title": {
+            "en": "Unknown",
+            "no": "Ukjent"
+          }
+        }
+      ]
+    },
+    "safera_last_observation": {
+      "title": {
+        "en": "Last measurement",
+        "no": "Siste måling"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "type": "string",
+      "insights": false,
+      "icon": "/assets/clock.svg"
+    }
+  },
+  "flow": {
+    "triggers": [
+      {
+        "id": "cooking_alarm_raised",
+        "title": {
+          "en": "The stove alarm was raised",
+          "no": "Komfyralarmen ble utløst"
+        },
+        "hint": {
+          "en": "Fires when Safera reports a stove alarm. Delivery depends on Safera Cloud and the internet and can be delayed or lost. This is not a fire alarm.",
+          "no": "Utløses når Safera melder en komfyralarm. Leveringen avhenger av Safera Cloud og internett og kan bli forsinket eller utebli. Dette er ikke en brannalarm."
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Time of event",
+              "no": "Tidspunkt"
+            },
+            "example": "2026-12-22T17:04:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (s)",
+              "no": "Forsinkelse (s)"
+            },
+            "example": 3
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "title": {
+              "en": "Alarm type",
+              "no": "Alarmtype"
+            },
+            "example": "stove_alarm"
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "cooking_alarm_cleared",
+        "title": {
+          "en": "The stove alarm was cleared",
+          "no": "Komfyralarmen ble kvittert"
+        },
+        "hint": {
+          "en": "Fires only when Safera reports that the alarm was acknowledged on the stove guard itself.",
+          "no": "Utløses bare når Safera melder at alarmen ble kvittert på selve komfyrvakten."
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Time of event",
+              "no": "Tidspunkt"
+            },
+            "example": "2026-12-22T17:04:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (s)",
+              "no": "Forsinkelse (s)"
+            },
+            "example": 3
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "cooking_started",
+        "title": {
+          "en": "Cooking started",
+          "no": "Matlaging startet"
+        },
+        "hint": {
+          "en": "Safera reports cooking a few minutes after the stove was turned on.",
+          "no": "Safera melder matlaging noen minutter etter at komfyren ble slått på."
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Time of event",
+              "no": "Tidspunkt"
+            },
+            "example": "2026-12-22T17:04:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (s)",
+              "no": "Forsinkelse (s)"
+            },
+            "example": 3
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "cooking_ended",
+        "title": {
+          "en": "Cooking ended",
+          "no": "Matlaging avsluttet"
+        },
+        "hint": {
+          "en": "Fires when Safera reports that cooking has stopped.",
+          "no": "Utløses når Safera melder at matlagingen er over."
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Time of event",
+              "no": "Tidspunkt"
+            },
+            "example": "2026-12-22T17:04:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (s)",
+              "no": "Forsinkelse (s)"
+            },
+            "example": 3
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "device_error_received",
+        "title": {
+          "en": "A device error was reported",
+          "no": "En enhetsfeil ble meldt"
+        },
+        "hint": {
+          "en": "A critical error in the sensor unit or the power control unit.",
+          "no": "En kritisk feil i sensorenheten eller strømstyringsenheten."
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Time of event",
+              "no": "Tidspunkt"
+            },
+            "example": "2026-12-22T17:04:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (s)",
+              "no": "Forsinkelse (s)"
+            },
+            "example": 3
+          },
+          {
+            "name": "type",
+            "type": "string",
+            "title": {
+              "en": "Error type",
+              "no": "Feiltype"
+            },
+            "example": "critical_error"
+          },
+          {
+            "name": "sensor_flags",
+            "type": "number",
+            "title": {
+              "en": "Sensor unit error flags",
+              "no": "Feilflagg sensorenhet"
+            },
+            "example": 512
+          },
+          {
+            "name": "power_flags",
+            "type": "number",
+            "title": {
+              "en": "Power unit error flags",
+              "no": "Feilflagg strømstyring"
+            },
+            "example": 0
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "device_error_cleared",
+        "title": {
+          "en": "The device error was resolved",
+          "no": "Enhetsfeilen ble rettet"
+        },
+        "hint": {
+          "en": "Fires only when Safera reports that the error has ended.",
+          "no": "Utløses bare når Safera melder at feilen er over."
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Time of event",
+              "no": "Tidspunkt"
+            },
+            "example": "2026-12-22T17:04:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (s)",
+              "no": "Forsinkelse (s)"
+            },
+            "example": 3
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "battery_warning_received",
+        "title": {
+          "en": "A battery warning was received",
+          "no": "Et batterivarsel ble mottatt"
+        },
+        "hint": {
+          "en": "Safera does not report a battery percentage, only that the battery is low.",
+          "no": "Safera oppgir ingen batteriprosent, bare at batteriet er svakt."
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Time of event",
+              "no": "Tidspunkt"
+            },
+            "example": "2026-12-22T17:04:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (s)",
+              "no": "Forsinkelse (s)"
+            },
+            "example": 3
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "sensor_batch_received",
+        "title": {
+          "en": "A daily log was received",
+          "no": "En døgnlogg ble mottatt"
+        },
+        "hint": {
+          "en": "Safera normally sends one log shortly after midnight with the last 24 hours in 30 minute steps.",
+          "no": "Safera sender normalt én logg like etter midnatt med de siste 24 timene i trinn på 30 minutter."
+        },
+        "tokens": [
+          {
+            "name": "samples",
+            "type": "number",
+            "title": {
+              "en": "Number of measurements",
+              "no": "Antall målinger"
+            },
+            "example": 48
+          },
+          {
+            "name": "from",
+            "type": "string",
+            "title": {
+              "en": "Period start",
+              "no": "Periodens start"
+            },
+            "example": "2026-12-21T23:00:00.000Z"
+          },
+          {
+            "name": "to",
+            "type": "string",
+            "title": {
+              "en": "Period end",
+              "no": "Periodens slutt"
+            },
+            "example": "2026-12-22T23:00:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (min)",
+              "no": "Forsinkelse (min)"
+            },
+            "example": 2
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "data_became_stale",
+        "title": {
+          "en": "Sensor data became stale",
+          "no": "Sensordataene ble utdaterte"
+        },
+        "hint": {
+          "en": "No daily log for more than 36 hours.",
+          "no": "Ingen døgnlogg på over 36 timer."
+        },
+        "tokens": [
+          {
+            "name": "age",
+            "type": "number",
+            "title": {
+              "en": "Age of last measurement (min)",
+              "no": "Alder på siste måling (min)"
+            },
+            "example": 2200
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "data_recovered",
+        "title": {
+          "en": "Sensor data is arriving again",
+          "no": "Sensordataene kommer igjen"
+        },
+        "hint": {
+          "en": "A new daily log arrived after the data had become stale.",
+          "no": "En ny døgnlogg kom etter at dataene var blitt utdaterte."
+        },
+        "tokens": [
+          {
+            "name": "age",
+            "type": "number",
+            "title": {
+              "en": "Age of last measurement (min)",
+              "no": "Alder på siste måling (min)"
+            },
+            "example": 5
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "safera_event_received",
+        "title": {
+          "en": "Any Safera event was received",
+          "no": "En hvilken som helst Safera-hendelse ble mottatt"
+        },
+        "hint": {
+          "en": "Covers events without their own card, such as button presses, stove not used, unusual use and connection tests.",
+          "no": "Dekker hendelser uten eget kort, som knappetrykk, komfyr ikke brukt, uvanlig bruk og forbindelsestester."
+        },
+        "tokens": [
+          {
+            "name": "time",
+            "type": "string",
+            "title": {
+              "en": "Time of event",
+              "no": "Tidspunkt"
+            },
+            "example": "2026-12-22T17:04:00.000Z"
+          },
+          {
+            "name": "delay",
+            "type": "number",
+            "title": {
+              "en": "Delivery delay (s)",
+              "no": "Forsinkelse (s)"
+            },
+            "example": 3
+          },
+          {
+            "name": "code",
+            "type": "number",
+            "title": {
+              "en": "Event code",
+              "no": "Hendelseskode"
+            },
+            "example": 24
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "title": {
+              "en": "Event name",
+              "no": "Hendelsesnavn"
+            },
+            "example": "connection_test_manual"
+          },
+          {
+            "name": "param",
+            "type": "number",
+            "title": {
+              "en": "Parameter",
+              "no": "Parameter"
+            },
+            "example": 0
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      }
+    ],
+    "conditions": [
+      {
+        "id": "cooking_alarm_confirmed_active",
+        "title": {
+          "en": "The stove alarm is confirmed active",
+          "no": "Komfyralarmen er bekreftet aktiv"
+        },
+        "titleFormatted": {
+          "en": "The stove alarm !{{is|is not}} confirmed active",
+          "no": "Komfyralarmen !{{er|er ikke}} bekreftet aktiv"
+        },
+        "hint": {
+          "en": "If the state is unknown, for example because nothing has been received for 36 hours, the Flow stops. It never continues on a guess.",
+          "no": "Er tilstanden ukjent, for eksempel fordi ingenting er mottatt på 36 timer, stopper Flowen. Den går aldri videre på en gjetning."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "cooking_alarm_confirmed_clear",
+        "title": {
+          "en": "The stove alarm is confirmed clear",
+          "no": "Komfyralarmen er bekreftet klar"
+        },
+        "titleFormatted": {
+          "en": "The stove alarm !{{is|is not}} confirmed clear",
+          "no": "Komfyralarmen !{{er|er ikke}} bekreftet klar"
+        },
+        "hint": {
+          "en": "If the state is unknown, for example because nothing has been received for 36 hours, the Flow stops. It never continues on a guess.",
+          "no": "Er tilstanden ukjent, for eksempel fordi ingenting er mottatt på 36 timer, stopper Flowen. Den går aldri videre på en gjetning."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "cooking_is_active",
+        "title": {
+          "en": "Cooking is in progress",
+          "no": "Matlaging pågår"
+        },
+        "titleFormatted": {
+          "en": "Cooking !{{is|is not}} in progress",
+          "no": "Matlaging !{{pågår|pågår ikke}}"
+        },
+        "hint": {
+          "en": "If the state is unknown, for example because nothing has been received for 36 hours, the Flow stops. It never continues on a guess.",
+          "no": "Er tilstanden ukjent, for eksempel fordi ingenting er mottatt på 36 timer, stopper Flowen. Den går aldri videre på en gjetning."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "device_error_is_active",
+        "title": {
+          "en": "A device error is active",
+          "no": "En enhetsfeil er aktiv"
+        },
+        "titleFormatted": {
+          "en": "A device error !{{is|is not}} active",
+          "no": "En enhetsfeil !{{er|er ikke}} aktiv"
+        },
+        "hint": {
+          "en": "If the state is unknown, for example because nothing has been received for 36 hours, the Flow stops. It never continues on a guess.",
+          "no": "Er tilstanden ukjent, for eksempel fordi ingenting er mottatt på 36 timer, stopper Flowen. Den går aldri videre på en gjetning."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "battery_warning_is_present",
+        "title": {
+          "en": "A battery warning is present",
+          "no": "Et batterivarsel er aktivt"
+        },
+        "titleFormatted": {
+          "en": "A battery warning !{{is|is not}} present",
+          "no": "Et batterivarsel !{{er|er ikke}} aktivt"
+        },
+        "hint": {
+          "en": "If the state is unknown, for example because nothing has been received for 36 hours, the Flow stops. It never continues on a guess.",
+          "no": "Er tilstanden ukjent, for eksempel fordi ingenting er mottatt på 36 timer, stopper Flowen. Den går aldri videre på en gjetning."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          }
+        ]
+      },
+      {
+        "id": "last_message_within",
+        "title": {
+          "en": "Something was received recently",
+          "no": "Noe er mottatt nylig"
+        },
+        "titleFormatted": {
+          "en": "Safera !{{has|has not}} sent anything in the last [[minutes]] minutes",
+          "no": "Safera !{{har|har ikke}} sendt noe de siste [[minutes]] minuttene"
+        },
+        "hint": {
+          "en": "Counts events and daily logs. Safera normally sends at least one log per day.",
+          "no": "Teller hendelser og døgnlogger. Safera sender normalt minst én logg i døgnet."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          },
+          {
+            "type": "number",
+            "name": "minutes",
+            "min": 1,
+            "max": 20160,
+            "step": 1,
+            "placeholder": {
+              "en": "1500",
+              "no": "1500"
+            },
+            "title": {
+              "en": "Minutes",
+              "no": "Minutter"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sensor_data_within",
+        "title": {
+          "en": "The last measurement is recent",
+          "no": "Siste måling er ny"
+        },
+        "titleFormatted": {
+          "en": "The last measurement !{{is|is not}} newer than [[hours]] hours",
+          "no": "Siste måling !{{er|er ikke}} nyere enn [[hours]] timer"
+        },
+        "hint": {
+          "en": "Measurements arrive once a day, so use at least 25 hours for a daily check.",
+          "no": "Målingene kommer én gang i døgnet, så bruk minst 25 timer for en daglig sjekk."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=safera-cloud"
+          },
+          {
+            "type": "number",
+            "name": "hours",
+            "min": 1,
+            "max": 336,
+            "step": 1,
+            "placeholder": {
+              "en": "25",
+              "no": "25"
+            },
+            "title": {
+              "en": "Hours",
+              "no": "Timer"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "drivers": [
+    {
+      "id": "safera-cloud",
+      "name": {
+        "en": "Safera stove guard",
+        "no": "Safera komfyrvakt"
+      },
+      "class": "sensor",
+      "connectivity": [
+        "cloud"
+      ],
+      "capabilities": [
+        "alarm_generic",
+        "safera_cooking",
+        "safera_alarm_error",
+        "safera_alarm_battery",
+        "measure_temperature",
+        "measure_humidity",
+        "safera_cooking_minutes_day",
+        "safera_alarm_count_day",
+        "safera_data_quality",
+        "safera_last_observation"
+      ],
+      "capabilitiesOptions": {
+        "alarm_generic": {
+          "title": {
+            "en": "Stove alarm",
+            "no": "Komfyralarm"
+          }
+        },
+        "alarm_water": {
+          "title": {
+            "en": "Water leak under stove",
+            "no": "Vannlekkasje ved komfyr"
+          }
+        },
+        "measure_co2": {
+          "title": {
+            "en": "eCO₂ (estimated)",
+            "no": "eCO₂ (estimert)"
+          }
+        },
+        "measure_temperature": {
+          "title": {
+            "en": "Temperature, last measurement",
+            "no": "Temperatur, siste måling"
+          }
+        },
+        "measure_humidity": {
+          "title": {
+            "en": "Humidity, last measurement",
+            "no": "Luftfuktighet, siste måling"
+          }
+        }
+      },
+      "images": {
+        "small": "/drivers/safera-cloud/assets/images/small.png",
+        "large": "/drivers/safera-cloud/assets/images/large.png",
+        "xlarge": "/drivers/safera-cloud/assets/images/xlarge.png"
+      },
+      "pair": [
+        {
+          "id": "setup"
+        },
+        {
+          "id": "list_devices",
+          "template": "list_devices",
+          "navigation": {
+            "next": "add_devices",
+            "prev": "setup"
+          }
+        },
+        {
+          "id": "add_devices",
+          "template": "add_devices"
+        }
+      ],
+      "repair": [
+        {
+          "id": "status"
+        }
+      ]
+    }
+  ]
+}

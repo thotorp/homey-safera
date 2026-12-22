@@ -1,0 +1,303 @@
+<style>
+  .sr-panel { display: none; }
+  .sr-panel.sr-active { display: block; }
+  .sr-text { margin: 0 0 12px; line-height: 1.45; }
+  .sr-note { font-size: 13px; opacity: 0.75; margin: 8px 0 14px; line-height: 1.4; }
+  .sr-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+  .sr-table td { padding: 7px 0; border-bottom: 1px solid rgba(127, 127, 127, 0.2); vertical-align: top; }
+  .sr-table td:last-child { text-align: right; font-weight: 500; padding-left: 12px; }
+  .sr-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .sr-row input { flex: 1; min-width: 0; font-size: 12px; }
+  .sr-row button { flex: none; width: auto; padding: 0 12px; }
+  .sr-status { margin: 14px 0; padding: 10px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.12); line-height: 1.4; }
+  .sr-status.sr-ok { background: rgba(46, 160, 67, 0.18); }
+  .sr-status.sr-bad { background: rgba(218, 54, 51, 0.16); }
+  .sr-gap { height: 8px; }
+  .sr-pre { width: 100%; box-sizing: border-box; height: 240px; font-family: monospace; font-size: 11px; }
+</style>
+
+<div id="sr-root">
+  <section class="sr-panel sr-active" data-panel="overview">
+    <h1 class="homey-title" data-i18n="repair.title"></h1>
+    <table class="sr-table">
+      <tr><td data-i18n="repair.device"></td><td id="sr-device"></td></tr>
+      <tr><td data-i18n="repair.transport"></td><td data-i18n="repair.transport_value"></td></tr>
+      <tr><td data-i18n="repair.connection"></td><td id="sr-webhook"></td></tr>
+      <tr><td data-i18n="repair.last_received"></td><td id="sr-received"></td></tr>
+      <tr><td data-i18n="repair.last_event"></td><td id="sr-event"></td></tr>
+      <tr><td data-i18n="repair.last_sample"></td><td id="sr-sample"></td></tr>
+      <tr><td data-i18n="repair.quality"></td><td id="sr-quality"></td></tr>
+      <tr><td data-i18n="repair.last_problem"></td><td id="sr-problem"></td></tr>
+    </table>
+    <p class="sr-note" data-i18n="repair.daily_note"></p>
+    <button class="homey-button-primary-full" id="sr-retry" data-i18n="repair.retry_webhook" hidden></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-primary-full" data-open="test" data-i18n="repair.test"></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-secondary-full" data-open="details" data-i18n="repair.details"></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-secondary-full" data-open="share" data-i18n="repair.share"></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-secondary-full" data-open="diagnostics" data-i18n="repair.diagnostics"></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-danger-full" id="sr-newkey" data-i18n="repair.new_key"></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-transparent" id="sr-close" data-i18n="common.close"></button>
+  </section>
+
+  <section class="sr-panel" data-panel="test">
+    <h1 class="homey-title" data-i18n="repair.test_title"></h1>
+    <p class="sr-text" data-i18n="repair.test_how"></p>
+    <div class="sr-status" id="sr-test-status"></div>
+    <button class="homey-button-secondary-full" id="sr-test-again" data-i18n="common.try_again" hidden></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-transparent" data-open="overview" data-i18n="common.back"></button>
+  </section>
+
+  <section class="sr-panel" data-panel="details">
+    <h1 class="homey-title" id="sr-details-title"></h1>
+    <p class="sr-text" id="sr-details-intro"></p>
+    <label class="homey-form-label" data-i18n="pair.url_daylog"></label>
+    <div class="sr-row"><input class="homey-form-input" readonly id="sr-url-daylog"><button class="homey-button-secondary-small" data-copy="sr-url-daylog" data-i18n="common.copy"></button></div>
+    <label class="homey-form-label" data-i18n="pair.url_event"></label>
+    <div class="sr-row"><input class="homey-form-input" readonly id="sr-url-event"><button class="homey-button-secondary-small" data-copy="sr-url-event" data-i18n="common.copy"></button></div>
+    <label class="homey-form-label" data-i18n="pair.url_user"></label>
+    <div class="sr-row"><input class="homey-form-input" readonly id="sr-url-user"><button class="homey-button-secondary-small" data-copy="sr-url-user" data-i18n="common.copy"></button></div>
+    <p class="sr-note" data-i18n="pair.url_secret"></p>
+    <div class="sr-status" id="sr-rotation-status" hidden></div>
+    <button class="homey-button-secondary-full" id="sr-rotation-cancel" data-i18n="repair.new_key_cancel" hidden></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-transparent" data-open="overview" data-i18n="common.back"></button>
+  </section>
+
+  <section class="sr-panel" data-panel="share">
+    <h1 class="homey-title" data-i18n="repair.share_title"></h1>
+    <p class="sr-text" data-i18n="repair.share_intro"></p>
+    <p class="sr-note" data-i18n="pair.share_intro"></p>
+    <label class="homey-form-label" for="sr-sid" data-i18n="pair.sid"></label>
+    <input class="homey-form-input" id="sr-sid" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="sr-gap"></div>
+    <label class="homey-form-label" for="sr-token" data-i18n="pair.token"></label>
+    <input class="homey-form-input" id="sr-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="sr-gap"></div>
+    <button class="homey-button-primary-full" id="sr-signin" data-i18n="pair.sign_in"></button>
+    <p class="sr-note" data-i18n="pair.share_how"></p>
+    <div class="sr-status" id="sr-share-status" hidden></div>
+    <button class="homey-button-transparent" data-open="overview" data-i18n="common.back"></button>
+  </section>
+
+  <section class="sr-panel" data-panel="diagnostics">
+    <h1 class="homey-title" data-i18n="repair.diagnostics"></h1>
+    <p class="sr-text" data-i18n="repair.diagnostics_intro"></p>
+    <textarea class="sr-pre" readonly id="sr-diagnostics"></textarea>
+    <div class="sr-gap"></div>
+    <button class="homey-button-primary-full" data-copy="sr-diagnostics" data-i18n="common.copy"></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-transparent" data-open="overview" data-i18n="common.back"></button>
+  </section>
+</div>
+
+<script type="application/javascript">
+  (function () {
+    var root = document.getElementById('sr-root');
+    var timer = null;
+    var TEST_TIMEOUT_MS = 180000;
+
+    function tr(key, tokens) { return Homey.__(key, tokens || {}); }
+
+    function call(event, data) {
+      return new Promise(function (resolve, reject) {
+        var settled = false;
+        var result = Homey.emit(event, data, function (err, value) {
+          if (settled) return;
+          settled = true;
+          if (err) reject(err); else resolve(value);
+        });
+        if (result && typeof result.then === 'function') {
+          result.then(function (value) { if (!settled) { settled = true; resolve(value); } },
+            function (err) { if (!settled) { settled = true; reject(err); } });
+        }
+      });
+    }
+
+    function message(err) { return (err && err.message) || String(err || tr('errors.unexpected')); }
+    function when(time) { return time ? new Date(time).toLocaleString() : tr('common.never'); }
+    function text(id, value) { document.getElementById(id).textContent = value; }
+
+    function status(id, value, kind) {
+      var el = document.getElementById(id);
+      el.hidden = !value;
+      el.textContent = value || '';
+      el.className = 'sr-status' + (kind ? ' sr-' + kind : '');
+    }
+
+    function stopTimer() { if (timer) { clearInterval(timer); timer = null; } }
+
+    function open(panel) {
+      stopTimer();
+      root.querySelectorAll('.sr-panel').forEach(function (el) {
+        el.classList.toggle('sr-active', el.getAttribute('data-panel') === panel);
+      });
+      if (panel === 'overview') loadOverview();
+      if (panel === 'test') startTest();
+      if (panel === 'details') loadDetails(false);
+      if (panel === 'diagnostics') loadDiagnostics();
+      if (panel === 'share') status('sr-share-status', '');
+    }
+
+    function copy(inputId, button) {
+      var input = document.getElementById(inputId);
+      var done = function () {
+        var original = tr('common.copy');
+        button.textContent = tr('common.copied');
+        setTimeout(function () { button.textContent = original; }, 1500);
+      };
+      var fallback = function () {
+        input.focus();
+        input.select();
+        try { if (document.execCommand('copy')) done(); else Homey.alert(tr('common.copy_failed')); }
+        catch (e) { Homey.alert(tr('common.copy_failed')); }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(input.value).then(done, fallback);
+      else fallback();
+    }
+
+    function loadOverview() {
+      call('get_overview').then(function (o) {
+        text('sr-device', o.name + ' (' + o.id + ')');
+        text('sr-webhook', tr(o.webhookRegistered ? 'repair.registered' : 'repair.not_registered'));
+        text('sr-received', when(o.lastReceivedAt));
+        text('sr-event', o.lastEventAt ? o.lastEventName + ', ' + when(o.lastEventAt) : tr('common.never'));
+        text('sr-sample', when(o.lastSampleAt));
+        text('sr-quality', tr('repair.quality_' + o.quality));
+        text('sr-problem', o.lastRejectedAt ? o.lastRejectedCategory + ', ' + when(o.lastRejectedAt) : tr('repair.none'));
+        document.getElementById('sr-retry').hidden = o.webhookRegistered;
+      }).catch(function (err) { Homey.alert(message(err)); });
+    }
+
+    function startTest() {
+      var started = Date.now();
+      var sawOther = false;
+      document.getElementById('sr-test-again').hidden = true;
+      status('sr-test-status', tr('repair.test_waiting'));
+      timer = setInterval(function () {
+        call('get_status').then(function (s) {
+          if (s.ownAt && s.ownAt >= started) {
+            stopTimer();
+            status('sr-test-status', tr('repair.test_ok', { time: when(s.ownAt) }), 'ok');
+            return;
+          }
+          if (s.otherAt && s.otherAt >= started) sawOther = true;
+          if (Date.now() - started > TEST_TIMEOUT_MS) {
+            stopTimer();
+            status('sr-test-status', tr(sawOther ? 'repair.test_other' : 'repair.test_timeout'), 'bad');
+            document.getElementById('sr-test-again').hidden = false;
+          } else if (sawOther) {
+            status('sr-test-status', tr('repair.test_other'));
+          }
+        }).catch(function () {});
+      }, 3000);
+    }
+
+    function fillUrls(setup) {
+      document.getElementById('sr-url-daylog').value = setup.urls ? setup.urls.daylog : '';
+      document.getElementById('sr-url-event').value = setup.urls ? setup.urls.event : '';
+      document.getElementById('sr-url-user').value = setup.urls ? setup.urls.user : '';
+    }
+
+    function loadDetails(pending) {
+      text('sr-details-title', tr(pending ? 'repair.new_key_title' : 'repair.details_title'));
+      text('sr-details-intro', tr(pending ? 'repair.new_key_intro' : 'repair.details_intro'));
+      document.getElementById('sr-rotation-cancel').hidden = !pending;
+      status('sr-rotation-status', pending ? tr('repair.new_key_waiting') : '');
+      return call('get_setup', { pending: pending }).then(fillUrls).catch(function (err) { Homey.alert(message(err)); });
+    }
+
+    function watchRotation() {
+      timer = setInterval(function () {
+        call('get_status').then(function (s) {
+          if (!s.rotationPending) {
+            stopTimer();
+            document.getElementById('sr-rotation-cancel').hidden = true;
+            status('sr-rotation-status', tr('repair.new_key_done'), 'ok');
+          }
+        }).catch(function () {});
+      }, 3000);
+    }
+
+    function loadDiagnostics() {
+      call('get_diagnostics').then(function (report) {
+        document.getElementById('sr-diagnostics').value = report;
+      }).catch(function (err) { Homey.alert(message(err)); });
+    }
+
+    root.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = tr(el.getAttribute('data-i18n')); });
+    root.querySelectorAll('[data-open]').forEach(function (button) {
+      button.addEventListener('click', function () { open(button.getAttribute('data-open')); });
+    });
+    root.querySelectorAll('[data-copy]').forEach(function (button) {
+      button.addEventListener('click', function () { copy(button.getAttribute('data-copy'), button); });
+    });
+
+    document.getElementById('sr-close').addEventListener('click', function () { stopTimer(); Homey.done(); });
+    document.getElementById('sr-test-again').addEventListener('click', function () { stopTimer(); startTest(); });
+
+    document.getElementById('sr-retry').addEventListener('click', function () {
+      Homey.showLoadingOverlay();
+      call('retry_webhook').then(function (result) {
+        Homey.hideLoadingOverlay();
+        Homey.alert(tr(result.ok ? 'repair.retry_ok' : 'repair.retry_failed'));
+        loadOverview();
+      }).catch(function (err) { Homey.hideLoadingOverlay(); Homey.alert(message(err)); });
+    });
+
+    document.getElementById('sr-newkey').addEventListener('click', function () {
+      Homey.confirm(tr('repair.new_key_confirm'), 'warning', function (err, yes) {
+        if (err || !yes) return;
+        call('begin_rotation').then(function (setup) {
+          stopTimer();
+          root.querySelectorAll('.sr-panel').forEach(function (el) {
+            el.classList.toggle('sr-active', el.getAttribute('data-panel') === 'details');
+          });
+          text('sr-details-title', tr('repair.new_key_title'));
+          text('sr-details-intro', tr('repair.new_key_intro'));
+          document.getElementById('sr-rotation-cancel').hidden = false;
+          status('sr-rotation-status', tr('repair.new_key_waiting'));
+          fillUrls(setup);
+          watchRotation();
+        }).catch(function (e) { Homey.alert(message(e)); });
+      });
+    });
+
+    document.getElementById('sr-rotation-cancel').addEventListener('click', function () {
+      call('cancel_rotation').then(function () {
+        stopTimer();
+        Homey.alert(tr('repair.new_key_cancelled'));
+        open('overview');
+      }).catch(function (err) { Homey.alert(message(err)); });
+    });
+
+    document.getElementById('sr-signin').addEventListener('click', function () {
+      var tokenInput = document.getElementById('sr-token');
+      var started = Date.now();
+      call('activation_link', { sid: document.getElementById('sr-sid').value, token: tokenInput.value }).then(function (result) {
+        tokenInput.value = '';
+        Homey.popup(result.url);
+        status('sr-share-status', tr('pair.waiting'));
+        stopTimer();
+        timer = setInterval(function () {
+          call('get_status').then(function (s) {
+            if (s.userInfoAt && s.userInfoAt >= started) {
+              stopTimer();
+              status('sr-share-status', tr('repair.share_ok'), 'ok');
+            } else if (Date.now() - started > 120000) {
+              status('sr-share-status', tr('pair.waiting_long'));
+            }
+          }).catch(function () {});
+        }, 3000);
+      }).catch(function (err) { Homey.alert(message(err)); });
+    });
+
+    loadOverview();
+  })();
+</script>

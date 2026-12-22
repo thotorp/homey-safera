@@ -1,0 +1,17 @@
+{
+  "name": "com.thomastorp.safera",
+  "version": "0.1.0",
+  "description": "Unofficial read-only Safera Cloud integration for Homey Pro",
+  "main": "app.js",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "node tools/build-manifest.js",
+    "lint": "node tools/lint.js",
+    "test": "node --test test/cloud.test.js test/state.test.js test/router.test.js test/homey.test.js"
+  },
+  "dependencies": {}
+}

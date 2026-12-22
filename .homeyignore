@@ -1,0 +1,10 @@
+README.md
+CLAUDE.md
+CHANGELOG.md
+SECURITY.md
+docs/
+test/
+tools/
+.github/
+private/
+env.example.json

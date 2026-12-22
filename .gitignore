@@ -1,0 +1,15 @@
+node_modules/
+.homeybuild/
+.env
+env.json
+*.log
+*.har
+*.apk
+*.xapk
+*.aab
+safera-local-analysis/
+private/
+test/fixtures/private/
+.DS_Store
+Thumbs.db
+lib/local-config.js

@@ -50,7 +50,11 @@ Homey Pro with firmware 12.0.0 or newer. Homey Cloud is not supported. One Homey
 
 ## Setup
 
-You need a Safera Cloud account with the stove guard already added to it. You create nothing in Safera Cloud yourself and you copy no addresses or keys.
+You need a Safera Cloud account with the stove guard already added to it.
+
+**The first time**, the app may ask you to connect Safera to Homey before you can sign in. It then shows a guide with seven short steps: you create an "API connection" in Safera Cloud, copy five addresses from Homey to Safera with the Copy buttons, and copy two codes from Safera back to Homey. It takes about five minutes and is done once per Homey. It is easiest on a computer: open <https://my.homey.app> and add the device there, with Safera Cloud in another tab. If the app was built with a shared connection, this step does not appear.
+
+After that:
 
 1. In Homey, add a device: **Safera**, **Safera stove guard**.
 2. Press **Sign in to Safera**. Safera's own page opens in a new window. Sign in there with email, Google or Facebook.
@@ -211,7 +215,7 @@ A build without all six values still starts, but it is limited:
 | Missing | Result |
 |---|---|
 | Any of the four webhook values | Nothing can be received. Devices are unavailable, and pairing shows "The app is not ready yet" |
-| Only `SAFERA_SID` or `SAFERA_TOKEN` | Devices that are already paired keep receiving. Nobody can sign in to Safera: pairing shows "The app is not ready yet", so no new stove guard can be paired, and "Sign in to Safera again" in Repair does not work |
+| Only `SAFERA_SID` or `SAFERA_TOKEN` | Devices that are already paired keep receiving. Pairing starts with the setup guide, where the user creates an API connection in their own Safera Cloud account and enters the two codes. "Sign in to Safera again" in Repair works once that is done |
 
 ### 4. First real test
 

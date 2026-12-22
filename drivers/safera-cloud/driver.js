@@ -80,10 +80,20 @@ class SaferaDriver extends Homey.Driver {
     const { app } = this.homey;
     const signIn = this.createSignIn();
 
-    session.setHandler('get_setup', async () => ({ ready: app.isReady(), problem: app.getProblem() }));
+    const setup = () => ({ ready: app.isReady(), problem: app.getProblem(), connection: app.getConnectionSetup() });
+    session.setHandler('get_setup', async () => setup());
     session.setHandler('retry', async () => {
       await app.retry();
-      return { ready: app.isReady(), problem: app.getProblem() };
+      return setup();
+    });
+    // Brukeren har opprettet Safera-tilkoblingen selv og limer inn de to kodene fra den.
+    session.setHandler('save_connection', async (data) => {
+      try {
+        app.saveConnection(data || {});
+      } catch (err) {
+        throw this.userError(err.message);
+      }
+      return setup();
     });
     session.setHandler('start_sign_in', async () => signIn.start());
     session.setHandler('get_status', async () => {

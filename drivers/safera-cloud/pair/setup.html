@@ -12,6 +12,17 @@
   /* Homeys knappeklasser setter selv display, så hidden-attributtet alene skjuler dem ikke sikkert. */
   #sf-root [hidden] { display: none !important; }
   .sf-wide { width: 100%; }
+  /* Veiledningen: ett nummerert trinn om gangen nedover siden. */
+  .sf-guide-step { display: flex; gap: 12px; margin: 0 0 18px; }
+  .sf-num { flex: none; width: 26px; height: 26px; border-radius: 50%; background: rgba(127, 127, 127, 0.2); font-weight: 600; font-size: 14px; line-height: 26px; text-align: center; }
+  .sf-body { flex: 1; min-width: 0; }
+  .sf-body .sf-text { margin-bottom: 8px; }
+  .sf-field { margin: 0 0 8px; }
+  .sf-field label { display: block; font-size: 12px; font-weight: 600; opacity: 0.75; margin-bottom: 2px; }
+  .sf-row { display: flex; gap: 8px; align-items: center; }
+  .sf-row input { flex: 1; min-width: 0; font-size: 12px; }
+  .sf-row button { flex: none; width: auto; }
+  .sf-name { font-weight: 600; }
 </style>
 
 <div id="sf-root">
@@ -25,6 +36,8 @@
     </ul>
     <p class="sf-note" data-i18n="pair.welcome_need"></p>
     <button class="homey-button-primary-full" id="sf-signin" data-i18n="pair.sign_in"></button>
+    <div class="sf-gap"></div>
+    <button class="homey-button-transparent" id="sf-setup-again" data-i18n="pair.guide_again" hidden></button>
   </section>
 
   <section class="sf-step" data-step="blocked">
@@ -33,10 +46,78 @@
     <button class="homey-button-primary-full" id="sf-retry" data-i18n="common.try_again"></button>
   </section>
 
+  <section class="sf-step" data-step="guide">
+    <h1 class="homey-title" data-i18n="pair.guide_title"></h1>
+    <p class="sf-text" data-i18n="pair.guide_intro"></p>
+    <p class="sf-note" data-i18n="pair.guide_tip"></p>
+
+    <div class="sf-guide-step">
+      <div class="sf-num">1</div>
+      <div class="sf-body">
+        <p class="sf-text" data-i18n="pair.guide_step1"></p>
+        <button class="homey-button-secondary-shadow sf-wide" id="sf-open-safera" data-i18n="pair.open_safera"></button>
+      </div>
+    </div>
+
+    <div class="sf-guide-step">
+      <div class="sf-num">2</div>
+      <div class="sf-body"><p class="sf-text" data-i18n="pair.guide_step2"></p></div>
+    </div>
+
+    <div class="sf-guide-step">
+      <div class="sf-num">3</div>
+      <div class="sf-body">
+        <p class="sf-text" data-i18n="pair.guide_step3"></p>
+        <div class="sf-field"><div class="sf-row"><input class="homey-form-input sf-name" readonly id="sf-name"><button class="homey-button-small" data-copy="sf-name" data-i18n="common.copy"></button></div></div>
+        <p class="sf-note" data-i18n="pair.guide_step3_note"></p>
+      </div>
+    </div>
+
+    <div class="sf-guide-step">
+      <div class="sf-num">4</div>
+      <div class="sf-body">
+        <p class="sf-text" data-i18n="pair.guide_step4"></p>
+        <div class="sf-field"><label for="sf-url-daylog" data-i18n="pair.url_daylog"></label><div class="sf-row"><input class="homey-form-input" readonly id="sf-url-daylog"><button class="homey-button-small" data-copy="sf-url-daylog" data-i18n="common.copy"></button></div></div>
+        <div class="sf-field"><label for="sf-url-event" data-i18n="pair.url_event"></label><div class="sf-row"><input class="homey-form-input" readonly id="sf-url-event"><button class="homey-button-small" data-copy="sf-url-event" data-i18n="common.copy"></button></div></div>
+        <div class="sf-field"><label for="sf-url-user" data-i18n="pair.url_user"></label><div class="sf-row"><input class="homey-form-input" readonly id="sf-url-user"><button class="homey-button-small" data-copy="sf-url-user" data-i18n="common.copy"></button></div></div>
+      </div>
+    </div>
+
+    <div class="sf-guide-step">
+      <div class="sf-num">5</div>
+      <div class="sf-body">
+        <p class="sf-text" data-i18n="pair.guide_step5"></p>
+        <div class="sf-field"><label for="sf-url-privacy" data-i18n="pair.url_privacy"></label><div class="sf-row"><input class="homey-form-input" readonly id="sf-url-privacy"><button class="homey-button-small" data-copy="sf-url-privacy" data-i18n="common.copy"></button></div></div>
+        <div class="sf-field"><label for="sf-url-terms" data-i18n="pair.url_terms"></label><div class="sf-row"><input class="homey-form-input" readonly id="sf-url-terms"><button class="homey-button-small" data-copy="sf-url-terms" data-i18n="common.copy"></button></div></div>
+      </div>
+    </div>
+
+    <div class="sf-guide-step">
+      <div class="sf-num">6</div>
+      <div class="sf-body"><p class="sf-text" data-i18n="pair.guide_step6"></p></div>
+    </div>
+
+    <div class="sf-guide-step">
+      <div class="sf-num">7</div>
+      <div class="sf-body">
+        <p class="sf-text" data-i18n="pair.guide_step7"></p>
+        <div class="sf-field"><label for="sf-sid" data-i18n="pair.sid"></label><input class="homey-form-input" id="sf-sid" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <div class="sf-field"><label for="sf-token" data-i18n="pair.token"></label><input class="homey-form-input" id="sf-token" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        <p class="sf-note" data-i18n="pair.guide_codes_note"></p>
+      </div>
+    </div>
+
+    <button class="homey-button-primary-full" id="sf-save" data-i18n="pair.guide_save"></button>
+    <div class="sf-gap"></div>
+    <button class="homey-button-transparent" id="sf-help" data-i18n="pair.guide_help"></button>
+    <button class="homey-button-transparent" id="sf-guide-back" data-i18n="common.back"></button>
+  </section>
+
   <section class="sf-step" data-step="share">
     <h1 class="homey-title" data-i18n="pair.share_title"></h1>
     <p class="sf-text" data-i18n="pair.share_how"></p>
     <div class="sf-status" id="sf-status"></div>
+    <p class="sf-note" id="sf-error-hint" data-i18n="pair.share_error_hint" hidden></p>
     <button class="homey-button-secondary-shadow sf-wide" id="sf-again" data-i18n="pair.open_again"></button>
     <div class="sf-gap"></div>
     <button class="homey-button-transparent" id="sf-back" data-i18n="common.back"></button>
@@ -49,10 +130,12 @@
     var root = document.getElementById('sf-root');
     var pollTimer = null;
     var waitingSince = null;
+    var connection = null;
     var LONG_WAIT_MS = 120000;
     var MAX_DEVICES = 4;
 
     function tr(key, tokens) { return Homey.__(key, tokens || {}); }
+    function byId(id) { return document.getElementById(id); }
 
     // emit svarer med promise i noen versjoner og callback i andre. Denne tåler begge.
     function call(event, data) {
@@ -81,18 +164,51 @@
         el.classList.toggle('sf-active', el.getAttribute('data-step') === step);
       });
       if (step !== 'share') stopPolling();
+      // Hvert trinn begynner øverst. Veiledningen er lang, og ellers havner man midt i den.
+      if (root.scrollIntoView) root.scrollIntoView();
     }
 
     function setStatus(text, kind) {
-      var el = document.getElementById('sf-status');
+      var el = byId('sf-status');
       el.textContent = text;
       el.className = 'sf-status' + (kind ? ' sf-' + kind : '');
     }
 
     function blocked(problem) {
       var key = problem === 'not_configured' ? 'errors.not_configured' : 'errors.sign_in_failed';
-      document.getElementById('sf-blocked-text').textContent = tr(key);
+      byId('sf-blocked-text').textContent = tr(key);
       show('blocked');
+    }
+
+    function copy(inputId, button) {
+      var input = byId(inputId);
+      var done = function () {
+        button.textContent = tr('common.copied');
+        setTimeout(function () { button.textContent = tr('common.copy'); }, 1500);
+      };
+      var fallback = function () {
+        input.focus();
+        input.select();
+        try { if (document.execCommand('copy')) done(); else Homey.alert(tr('common.copy_failed')); }
+        catch (e) { Homey.alert(tr('common.copy_failed')); }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(input.value).then(done, fallback);
+      else fallback();
+    }
+
+    // Husker oppsettet fra driveren og fyller veiledningen med adressene som skal kopieres.
+    function remember(setup) {
+      connection = (setup && setup.connection) || null;
+      var editable = Boolean(connection && connection.editable);
+      byId('sf-setup-again').hidden = !(editable && connection.configured);
+      byId('sf-error-hint').hidden = !editable;
+      if (!editable || !connection.urls) return;
+      byId('sf-name').value = connection.name;
+      byId('sf-url-daylog').value = connection.urls.daylog;
+      byId('sf-url-event').value = connection.urls.event;
+      byId('sf-url-user').value = connection.urls.user;
+      byId('sf-url-privacy').value = connection.privacyUrl;
+      byId('sf-url-terms').value = connection.termsUrl;
     }
 
     function poll() {
@@ -120,6 +236,7 @@
       }).catch(function () {});
     }
 
+    // Åpner Saferas innloggingsside og venter på Saferas svar.
     function signIn() {
       Homey.showLoadingOverlay();
       call('start_sign_in').then(function (result) {
@@ -132,24 +249,59 @@
         Homey.popup(result.url);
       }).catch(function (err) {
         Homey.hideLoadingOverlay();
-        call('get_setup').then(function (setup) {
-          if (!setup.ready || setup.problem) blocked(setup.problem);
-          else Homey.alert(message(err));
-        }).catch(function () { Homey.alert(message(err)); });
+        Homey.alert(message(err));
       });
     }
 
-    root.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = tr(el.getAttribute('data-i18n')); });
+    // Første trykk: finn ut om Safera-tilkoblingen er satt opp. Mangler den, vises veiledningen.
+    function begin() {
+      Homey.showLoadingOverlay();
+      call('get_setup').then(function (setup) {
+        Homey.hideLoadingOverlay();
+        remember(setup);
+        if (setup.problem === 'needs_connection') show('guide');
+        else if (!setup.ready || setup.problem) blocked(setup.problem);
+        else signIn();
+      }).catch(function (err) { Homey.hideLoadingOverlay(); Homey.alert(message(err)); });
+    }
 
-    document.getElementById('sf-signin').addEventListener('click', signIn);
-    document.getElementById('sf-again').addEventListener('click', signIn);
-    document.getElementById('sf-back').addEventListener('click', function () { show('welcome'); });
-    document.getElementById('sf-retry').addEventListener('click', function () {
+    function saveConnection() {
+      Homey.showLoadingOverlay();
+      call('save_connection', { sid: byId('sf-sid').value, token: byId('sf-token').value }).then(function (setup) {
+        Homey.hideLoadingOverlay();
+        remember(setup);
+        // Kodene har gjort jobben sin og skal ikke bli stående i skjemaet.
+        byId('sf-sid').value = '';
+        byId('sf-token').value = '';
+        if (setup.ready && !setup.problem) signIn(); else blocked(setup.problem);
+      }).catch(function (err) { Homey.hideLoadingOverlay(); Homey.alert(message(err)); });
+    }
+
+    root.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = tr(el.getAttribute('data-i18n')); });
+    root.querySelectorAll('[data-copy]').forEach(function (button) {
+      button.addEventListener('click', function () { copy(button.getAttribute('data-copy'), button); });
+    });
+
+    byId('sf-signin').addEventListener('click', begin);
+    byId('sf-again').addEventListener('click', signIn);
+    byId('sf-back').addEventListener('click', function () { show('welcome'); });
+    byId('sf-guide-back').addEventListener('click', function () { show('welcome'); });
+    byId('sf-setup-again').addEventListener('click', function () { show('guide'); });
+    byId('sf-save').addEventListener('click', saveConnection);
+    byId('sf-open-safera').addEventListener('click', function () { if (connection) Homey.popup(connection.saferaUrl); });
+    byId('sf-help').addEventListener('click', function () { if (connection) Homey.popup(connection.guideUrl); });
+    byId('sf-retry').addEventListener('click', function () {
       Homey.showLoadingOverlay();
       call('retry').then(function (setup) {
         Homey.hideLoadingOverlay();
-        if (setup.ready && !setup.problem) show('welcome'); else blocked(setup.problem);
+        remember(setup);
+        if (setup.problem === 'needs_connection') show('guide');
+        else if (setup.ready && !setup.problem) show('welcome');
+        else blocked(setup.problem);
       }).catch(function (err) { Homey.hideLoadingOverlay(); Homey.alert(message(err)); });
     });
+
+    // Henter oppsettet med en gang, så lenken «sett opp på nytt» kan vises på første skjerm.
+    call('get_setup').then(remember).catch(function () {});
   })();
 </script>

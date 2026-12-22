@@ -6,7 +6,9 @@
     "no_devices_found": "Safera did not share any new stove guard with Homey. Go back, sign in to Safera, tick your stove guard and press Connect.",
     "unexpected": "Something unexpected went wrong. Please try again.",
     "not_confirmed": "Safera has not confirmed that this stove guard is shared with this Homey. Open Repair and sign in to Safera again.",
-    "sign_in_failed": "Homey could not start listening for the answer from Safera. Check that Homey is online and try again."
+    "sign_in_failed": "Homey could not start listening for the answer from Safera. Check that Homey is online and try again.",
+    "invalid_sid": "The Account SID does not look right. Copy all of it from the Dashboard tab in Safera Cloud, without spaces.",
+    "invalid_token": "The Auth Token does not look right. Press the eye next to it in Safera Cloud to show it, then copy all of it."
   },
   "common": {
     "copy": "Copy",
@@ -35,7 +37,31 @@
     "state_all_paired": "The stove guards you shared are already added to Homey.",
     "state_expired": "This took more than half an hour, so the sign-in has expired. Start again.",
     "open_again": "Open Safera again",
-    "state_full": "Homey can follow at most __max__ stove guards. Remove one in Homey before adding another."
+    "state_full": "Homey can follow at most __max__ stove guards. Remove one in Homey before adding another.",
+    "guide_title": "Connect Safera to Homey",
+    "guide_intro": "Safera needs to know where to send its messages. You set that up once in Safera Cloud. It takes about five minutes: you copy five addresses from here to Safera, and two codes from Safera back here.",
+    "guide_tip": "Tip: this is easiest on a computer. Open my.homey.app in your browser and add the device there. Then you have Homey in one tab and Safera in another, and can copy between them.",
+    "guide_step1": "Open Safera Cloud and sign in the way you usually do, with email, Google or Facebook.",
+    "open_safera": "Open Safera Cloud",
+    "guide_step2": "Scroll to the very bottom of the page and press \"Advanced settings\". Then press \"Settings\".",
+    "guide_step3": "Find the heading \"API\" and press \"Create new API connection\". When it asks for a name, type:",
+    "guide_step3_note": "If Safera says you must validate your email address first, do that and come back here. If the button says \"API connection settings\", the connection already exists: press it and continue.",
+    "guide_step4": "Open the \"Settings\" tab of the API connection. Under \"Messages\" there are three fields. Paste each address into the field with the same name, then press \"Save\".",
+    "guide_step5": "A little further down, under \"Privacy\", paste these two links and press \"Save\" there too.",
+    "guide_step6": "Open the \"Dashboard\" tab and turn on the switch under \"Service\". If it jumps back off, one of the five fields in the previous steps is empty.",
+    "guide_step7": "On the same tab, under \"Project info\", there are two codes. Copy \"ACCOUNT SID\" into the first field below. Press the eye next to \"AUTH TOKEN\" to show it, and copy it into the second.",
+    "guide_codes_note": "The two codes are stored on your Homey and are only used to open Safera's sign-in page for you. They are not your password.",
+    "url_daylog": "Daylog",
+    "url_event": "Event",
+    "url_user": "User info",
+    "url_privacy": "Privacy Policy URL",
+    "url_terms": "Terms of Service URL",
+    "sid": "ACCOUNT SID",
+    "token": "AUTH TOKEN",
+    "guide_save": "Save and continue",
+    "guide_help": "Safera's own guide",
+    "guide_again": "Set up the Safera connection again",
+    "share_error_hint": "If Safera's page says \"ERROR Authorization\", one of the two codes is wrong. Go back and set up the Safera connection again."
   },
   "repair": {
     "title": "Safera connection",

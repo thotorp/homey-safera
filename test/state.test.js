@@ -279,19 +279,85 @@ test('order follows the stove guard\'s own clock, also when it runs ahead of Hom
   assert.equal(r.state.alarm.state, 'clear');
 });
 
-test('event time: once the basis is proven, a late event is not mistaken for a live one', () => {
-  // Første hendelse kommer i tide med lokal tid i tidsstempelet (+2 t). Det beviser grunnlaget.
-  let r = applyEvent(createState(), ev(3, T0 + 7200, T0 + 2, { timezone: 7200 }));
-  assert.equal(r.state.eventBasis, 'local');
-  assert.equal(r.live, true);
-  // En alarm som skjedde for tre timer siden, levert nå. Uten lås ville den sett én time gammel ut.
+test('event time: a device that stamps local time is learned, and late events are then dated right', () => {
+  // Tre hendelser i tide, med lokal tid i tidsstempelet (+2 t).
+  let state = createState();
+  for (const [code, offset] of [[3, 0], [4, 600], [6, 900]]) {
+    state = applyEvent(state, ev(code, T0 + offset + 7200, T0 + offset + 2, { timezone: 7200 })).state;
+  }
+  assert.deepEqual(state.evidence, { utc: 0, local: 3 });
+  // En alarm som skjedde for tre timer siden, levert nå. En gjetning ville sagt én time gammel.
   const happened = T0 + 10 * 3600;
-  r = applyEvent(r.state, ev(1, happened + 7200, happened + 3 * 3600, { timezone: 7200 }));
+  const r = applyEvent(state, ev(1, happened + 7200, happened + 3 * 3600, { timezone: 7200 }));
   assert.equal(r.state.alarm.since, happened * 1000);
   assert.equal(r.live, false);
   assert.deepEqual(r.effects, [], 'a three hour old alarm is history, not a live trigger');
-  assert.equal(reviveState(JSON.parse(JSON.stringify(r.state))).eventBasis, 'local');
-  assert.equal(reviveState({ v: 1, eventBasis: 'nonsense' }).eventBasis, null);
+  assert.deepEqual(reviveState(JSON.parse(JSON.stringify(r.state))).evidence, { utc: 0, local: 3 });
+  assert.deepEqual(reviveState({ v: 1, evidence: 'nonsense' }).evidence, { utc: 0, local: 0 });
+});
+
+test('event time: a queue flushed after an outage keeps its order and fires nothing as live', () => {
+  // Komfyrvakten stempler lokal tid (+1 t) og er lært gjennom flere hendelser i tide.
+  let state = createState();
+  for (const offset of [-4000, -3000, -2000]) state = applyEvent(state, ev(6, T0 + offset + 3600, T0 + offset + 2, { timezone: 3600 })).state;
+  state = applyEvent(state, ev(1, T0 - 120 + 3600, T0 - 118, { timezone: 3600 })).state;
+  assert.equal(state.alarm.state, 'active');
+  // Forbindelsen er nede i en time. Køen tømmes ved T0+3660:
+  // kvitteringen fra T0 (forsinkelsen er da nesten nøyaktig lik tidssonen) ...
+  let r = applyEvent(state, ev(21, T0 + 3600, T0 + 3660, { timezone: 3600 }));
+  assert.equal(r.state.alarm.state, 'clear');
+  assert.equal(r.state.alarm.since, T0 * 1000, 'dated when it happened, not an hour later');
+  assert.equal(r.live, false, 'a clear that is 61 minutes old does not fire a card');
+  // ... og en ny alarm fra T0+1200. Den er nyere enn kvitteringen og skal stå.
+  r = applyEvent(r.state, ev(1, T0 + 1200 + 3600, T0 + 3661, { timezone: 3600 }));
+  assert.equal(r.state.alarm.state, 'active');
+  assert.equal(caps.toCapabilityValues(r.state, (T0 + 3700) * 1000).alarm_generic, true);
+
+  // Samme to hendelser i motsatt rekkefølge gir samme svar.
+  let other = applyEvent(state, ev(1, T0 + 1200 + 3600, T0 + 3660, { timezone: 3600 }));
+  other = applyEvent(other.state, ev(21, T0 + 3600, T0 + 3661, { timezone: 3600 }));
+  assert.equal(other.state.alarm.state, 'active', 'the older clear does not silence the newer alarm');
+});
+
+test('event time: one event with a wrong clock does not change how a known device is read', () => {
+  // Komfyrvakten stempler UTC (+2 t tidssone) og har en historikk av hendelser i tide.
+  let state = createState();
+  for (const offset of [-5000, -4000, -3000, -2000]) state = applyEvent(state, ev(6, T0 + offset, T0 + offset + 2, { timezone: 7200 })).state;
+  // Én hendelse stemplet seks minutter fram (klokka gikk feil et øyeblikk).
+  state = applyEvent(state, ev(6, T0 + 360, T0 + 2, { timezone: 7200 })).state;
+  // Dagen etter: kvittering i tide, så en alarm som leveres sju minutter for sent.
+  const day = T0 + 86400;
+  state = applyEvent(state, ev(21, day, day + 2, { timezone: 7200 })).state;
+  const r = applyEvent(state, ev(1, day + 1800, day + 1800 + 420, { timezone: 7200 }));
+  assert.equal(r.state.alarm.state, 'active');
+  assert.equal(r.live, true);
+  assert.ok(triggers(r).includes('cooking_alarm_raised'), 'a real alarm seven minutes late still fires');
+});
+
+test('event time: a daylight saving change does not turn a new alarm into an old one', () => {
+  // Lokal tid i stemplene. Kvittering kl. 02.30 sommertid (+2 t), så stilles klokka tilbake,
+  // og en alarm går kl. 02.10 vintertid (+1 t), som er 40 minutter senere.
+  let state = createState();
+  for (const offset of [-4000, -3000, -2000]) state = applyEvent(state, ev(6, T0 + offset + 7200, T0 + offset + 2, { timezone: 7200 })).state;
+  state = applyEvent(state, ev(21, T0 + 7200, T0 + 2, { timezone: 7200 })).state;
+  const later = T0 + 40 * 60;
+  const r = applyEvent(state, ev(1, later + 3600, later + 2, { timezone: 3600 }));
+  assert.ok(later + 3600 < T0 + 7200, 'the raw stamp really is lower than the earlier one');
+  assert.equal(r.state.alarm.state, 'active');
+});
+
+test('a clear dated ahead by a fast clock does not hide the alarm that follows', () => {
+  // Komfyrvaktens klokke går åtte minutter foran. Kvitteringen stemples T0+480, mottas T0+1.
+  let r = applyEvent(createState(), ev(21, T0 + 480, T0 + 1));
+  assert.equal(r.state.alarm.state, 'clear');
+  // Klokka stilles. Tre minutter senere går en ekte alarm, stemplet T0+180.
+  r = applyEvent(r.state, ev(1, T0 + 180, T0 + 181));
+  assert.equal(r.state.alarm.state, 'active', 'doubt goes toward active');
+  assert.ok(triggers(r).includes('cooking_alarm_raised'));
+  // Den motsatte veien gjelder ikke: en eldre kvittering får ikke slå av en nyere alarm.
+  let other = applyEvent(createState(), ev(1, T0 + 480, T0 + 1));
+  other = applyEvent(other.state, ev(21, T0 + 180, T0 + 181));
+  assert.equal(other.state.alarm.state, 'active');
 });
 
 test('daylog: an alarm we never heard about turns a known clear into unknown', () => {
@@ -383,13 +449,13 @@ test('total reset: what was remembered becomes unknown, never clear', () => {
 
 test('forget: every aspect becomes unknown, measurements stay', () => {
   let state = applyEvent(createState(), ev(1, T0)).state;
-  state = applyEvent(state, ev(3, T0 + 7200, T0 + 2, { timezone: 7200 })).state;
+  for (const offset of [10, 20, 30]) state = applyEvent(state, ev(6, T0 + offset + 7200, T0 + offset + 2, { timezone: 7200 })).state;
   state = applyDaylog(state, log({ endUtcSec: T0 + 100 }, T0 + 160)).state;
-  assert.equal(state.eventBasis, 'local');
+  assert.deepEqual(state.evidence, { utc: 0, local: 3 });
   const forgotten = forgetAspects(state, (T0 + 3600) * 1000);
   for (const key of ['alarm', 'cooking', 'error', 'water', 'battery']) assert.equal(forgotten[key].state, 'unknown');
   assert.equal(forgotten.daylog.latest.temperature, 21.97);
-  assert.equal(forgotten.eventBasis, null, 'a wrongly proven time basis can be corrected from Repair');
+  assert.deepEqual(forgotten.evidence, { utc: 0, local: 0 }, 'a wrong conclusion about the time stamps can be corrected from Repair');
   assert.equal(state.alarm.state, 'active', 'the input is not mutated');
   // Noe gammelt som leveres etterpå, får ikke vekke det gamle til live.
   const stale = applyEvent(forgotten, ev(21, T0 + 600, T0 + 3700));
@@ -398,6 +464,17 @@ test('forget: every aspect becomes unknown, measurements stay', () => {
   const behind = applyEvent(forgotten, ev(1, T0 + 3600 - 300, T0 + 3610));
   assert.equal(behind.state.alarm.state, 'active');
   assert.ok(triggers(behind).includes('cooking_alarm_raised'));
+});
+
+test('forget: never reaches further back than what was already known', () => {
+  // Alarm mottatt ved T0. Tre minutter senere trykker brukeren «Glem».
+  const state = applyEvent(createState(), ev(1, T0)).state;
+  const forgotten = forgetAspects(state, (T0 + 180) * 1000);
+  assert.equal(forgotten.alarm.since, T0 * 1000);
+  // En forsinket kvittering fra en TIDLIGERE alarm kan ikke gjøre svaret til «klar».
+  const r = applyEvent(forgotten, ev(21, T0 - 120, T0 + 240));
+  assert.equal(r.state.alarm.state, 'unknown');
+  assert.equal(triggers(r).includes('cooking_alarm_cleared'), false);
 });
 
 test('events in the same second: the one that arrived last decides', () => {
@@ -421,14 +498,33 @@ test('raises are remembered in a bounded list and survive a restart', () => {
 });
 
 test('one forged event cannot make every later real alarm look old', () => {
-  // En falsk hendelse «beviser» lokal tid: UTC-tolkningen ville ligget to timer inn i framtiden.
+  // En falsk hendelse som taler for lokal tid. Alene avgjør den ingenting.
   let r = applyEvent(createState(), ev(6, T0 + 7200, T0 + 2, { timezone: 7200 }));
-  assert.equal(r.state.eventBasis, 'local');
+  assert.deepEqual(r.state.evidence, { utc: 0, local: 1 });
   // Ekte alarm med UTC-tid, levert i løpet av sekunder. Den skal være fersk og utløse kortet.
   r = applyEvent(r.state, ev(1, T0 + 600, T0 + 602, { timezone: 7200 }));
   assert.equal(r.live, true);
   assert.equal(r.state.alarm.since, (T0 + 600) * 1000);
   assert.deepEqual(triggers(r), ['cooking_alarm_raised', 'safera_event_received']);
+});
+
+test('daylog: a late pair from an earlier alarm does not answer for the alarm that was missed', () => {
+  // Klarert kl. 10. Døgnloggen sier to alarmer, og vi har ikke sett noen av dem.
+  let state = applyEvent(createState(), ev(21, T0 + 10 * HOUR)).state;
+  const end = T0 + 24 * HOUR;
+  state = applyDaylog(state, log({ endUtcSec: end, alarms: 2 }, end + 60)).state;
+  assert.equal(state.alarm.state, 'unknown');
+  assert.equal(typeof state.alarm.missedAt, 'number');
+  // Så kommer hendelsene fra den FØRSTE alarmen, kl. 14, forsinket.
+  state = applyEvent(state, ev(1, T0 + 14 * HOUR, end + 120)).state;
+  assert.equal(state.alarm.state, 'active');
+  state = applyEvent(state, ev(21, T0 + 14 * HOUR + 300, end + 121)).state;
+  assert.equal(state.alarm.state, 'unknown', 'the later alarm in the log is still unaccounted for');
+  assert.equal(caps.toCapabilityValues(state, (end + 200) * 1000).alarm_generic, null);
+  // Først et helt, stille døgn (eller en kvittering etter den tapte alarmen) gir «klar».
+  const next = applyDaylog(state, log({ endUtcSec: end + 24 * HOUR }, end + 24 * HOUR + 60));
+  assert.equal(next.state.alarm.state, 'clear');
+  assert.equal(next.state.alarm.missedAt, null);
 });
 
 test('daylog: the missed alarm itself still triggers when its event arrives after the log', () => {

@@ -265,7 +265,8 @@ test('app: a failed registration is retried by itself, with growing delay', asyn
   assert.equal(device.available, false);
   assert.match(device.unavailableMessage, /could not start listening/);
 
-  const retries = () => Array.from(homey.timers.timeouts).filter((h) => h.delay >= 30000 && h.delay <= 15 * 60 * 1000);
+  // Ti minutter er den faste oppryddingen etter oppstart, ikke et nytt forsøk.
+  const retries = () => Array.from(homey.timers.timeouts).filter((h) => h.delay >= 30000 && h.delay <= 15 * 60 * 1000 && h.delay !== 600000);
   const fireRetry = async () => {
     const [handle] = retries();
     homey.timers.timeouts.delete(handle);
@@ -540,7 +541,7 @@ test('pair: sign in, share, and only the confirmed unpaired device is offered', 
   const { driver, hook, sendUser, app } = await boot();
   const session = createSession();
   await driver.onPair(session);
-  assert.deepEqual(await session.emit('get_setup'), { ready: true, problem: null });
+  assert.deepEqual(await session.emit('get_setup'), { ready: true, problem: null, connection: { editable: false, configured: true } });
   assert.deepEqual(await session.emit('get_status'), { state: 'idle', available: 0, total: 0, full: false });
   await assert.rejects(() => session.emit('list_devices'), /did not share any new stove guard/);
 
@@ -648,7 +649,7 @@ test('pair: not configured or unable to listen gives a readable error and leaves
   const unconfigured = await boot({ homeyOptions: { env: {} }, pair: false });
   const s1 = createSession();
   await unconfigured.driver.onPair(s1);
-  assert.deepEqual(await s1.emit('get_setup'), { ready: false, problem: 'not_configured' });
+  assert.deepEqual(await s1.emit('get_setup'), { ready: false, problem: 'not_configured', connection: { editable: false, configured: false } });
   await assert.rejects(() => s1.emit('start_sign_in'), /not fully set up/);
   assert.deepEqual(unconfigured.app.router.activeRids(), []);
 
@@ -667,7 +668,7 @@ test('pair: no credentials are asked for, stored or exposed to the view', async 
   const { driver, homey } = await boot();
   const session = createSession();
   await driver.onPair(session);
-  assert.deepEqual(Object.keys(session.handlers).sort(), ['disconnect', 'get_setup', 'get_status', 'list_devices', 'retry', 'start_sign_in']);
+  assert.deepEqual(Object.keys(session.handlers).sort(), ['disconnect', 'get_setup', 'get_status', 'list_devices', 'retry', 'save_connection', 'start_sign_in']);
   const setup = JSON.stringify(await session.emit('get_setup'));
   for (const secret of Object.values(ENV)) assert.equal(setup.includes(secret), false);
   await session.emit('start_sign_in');
@@ -815,4 +816,147 @@ test('repair: diagnostics are redacted', async () => {
   assert.equal(report.listeningForThisDevice, 'listening');
   assert.deepEqual(report.messages.lastShapes.device.data.daylog.data, { length: 512, of: 'number' });
   await session.emit('disconnect');
+});
+
+// ------------------------------------------------------------- veiledningen i paringen
+
+const WEBHOOKS_ONLY = {
+  WEBHOOK_DEVICE_ID: 'wh-dev', WEBHOOK_DEVICE_SECRET: 'wh-dev-secret',
+  WEBHOOK_USER_ID: 'wh-usr', WEBHOOK_USER_SECRET: 'wh-usr-secret',
+};
+
+test('guide: without a Safera connection, pairing offers the setup guide with everything to copy', async () => {
+  const { driver, app } = await boot({ homeyOptions: { env: WEBHOOKS_ONLY }, pair: false });
+  assert.equal(app.isReady(), false);
+  const session = createSession();
+  await driver.onPair(session);
+  const setup = await session.emit('get_setup');
+  assert.equal(setup.ready, false);
+  assert.equal(setup.problem, 'needs_connection');
+  assert.deepEqual(setup.connection, {
+    editable: true,
+    configured: false,
+    name: 'Safera for Homey',
+    urls: {
+      event: 'https://webhooks.athom.com/webhook/wh-dev?t=event',
+      daylog: 'https://webhooks.athom.com/webhook/wh-dev?t=daylog',
+      user: 'https://webhooks.athom.com/webhook/wh-usr?t=user',
+    },
+    privacyUrl: 'https://github.com/thotorp/homey-safera/blob/main/docs/privacy.md',
+    termsUrl: 'https://github.com/thotorp/homey-safera/blob/main/docs/terms.md',
+    saferaUrl: 'https://cloud.safera.com/',
+    guideUrl: setup.connection.guideUrl,
+  });
+  assert.match(setup.connection.guideUrl, /^https:\/\/support\.safera\.com\//);
+  const text = JSON.stringify(setup);
+  assert.equal(text.includes('wh-dev-secret'), false, 'the webhook secrets never reach the view');
+  assert.equal(text.includes('wh-usr-secret'), false);
+  // Uten tilkobling kan ingen logge inn ennå, og ingenting blir liggende etter forsøket.
+  await assert.rejects(() => session.emit('start_sign_in'), /not fully set up/);
+  assert.deepEqual(app.router.activeRids(), []);
+});
+
+test('guide: the two codes are checked, stored on the Homey, and then sign-in works', async () => {
+  const { driver, app, homey, hook } = await boot({ homeyOptions: { env: WEBHOOKS_ONLY }, pair: false });
+  const session = createSession();
+  await driver.onPair(session);
+  await assert.rejects(() => session.emit('save_connection', { sid: '', token: 'aaaa-bbbb-cccc' }), /Account SID does not look right/);
+  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'has spaces in it' }), /Auth Token does not look right/);
+  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'x&redirect=https://evil' }), /Auth Token does not look right/);
+  await assert.rejects(() => session.emit('save_connection'), /Account SID does not look right/);
+  assert.equal(homey.settings.get('safera_sid'), null, 'a rejected attempt stores nothing');
+
+  const saved = await session.emit('save_connection', { sid: '  AbCdEf123456 ', token: ' aaaa-bbbb-cccc-dddd\n' });
+  assert.equal(saved.ready, true);
+  assert.equal(saved.problem, null);
+  assert.equal(saved.connection.editable, true);
+  assert.equal(saved.connection.configured, true);
+  assert.equal(JSON.stringify(saved).includes('aaaa-bbbb-cccc-dddd'), false, 'the token is never handed back to the view');
+  assert.equal(homey.settings.get('safera_sid'), 'AbCdEf123456');
+  assert.equal(homey.settings.get('safera_token'), 'aaaa-bbbb-cccc-dddd');
+
+  const { url } = await session.emit('start_sign_in');
+  assert.ok(url.startsWith('https://cloud.safera.com/advanced/partner_login.html?sid=AbCdEf123456&token=aaaa-bbbb-cccc-dddd&redirect='));
+  assert.deepEqual(hook('wh-usr').data.$keys, [ridOf(url)]);
+  assert.equal(app.isReady(), true);
+  await session.emit('disconnect');
+});
+
+test('guide: the connection survives a restart and can be replaced', async () => {
+  const first = await boot({ homeyOptions: { env: WEBHOOKS_ONLY }, pair: false });
+  const s1 = createSession();
+  await first.driver.onPair(s1);
+  await s1.emit('save_connection', { sid: 'FirstSid12345', token: 'aaaa-bbbb-cccc-dddd' });
+  await s1.emit('disconnect');
+
+  const second = await boot({ homeyOptions: { env: WEBHOOKS_ONLY, settings: first.homey.settings.store }, pair: false });
+  assert.equal(second.app.isReady(), true, 'no guide the second time');
+  const s2 = createSession();
+  await second.driver.onPair(s2);
+  assert.equal((await s2.emit('get_setup')).connection.configured, true);
+  // Feil kode første gang: da må det gå an å sette opp på nytt.
+  await s2.emit('save_connection', { sid: 'SecondSid6789', token: 'eeee-ffff-0000-1111' });
+  const { url } = await s2.emit('start_sign_in');
+  assert.ok(url.includes('sid=SecondSid6789&token=eeee-ffff-0000-1111&'));
+  await s2.emit('disconnect');
+});
+
+test('guide: a connection that ships with the app cannot be changed from pairing', async () => {
+  const { driver, homey } = await boot({ pair: false });
+  const session = createSession();
+  await driver.onPair(session);
+  assert.deepEqual((await session.emit('get_setup')).connection, { editable: false, configured: true });
+  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'aaaa-bbbb-cccc-dddd' }), /not fully set up/);
+  assert.equal(homey.settings.get('safera_sid'), null);
+});
+
+test('guide: without the webhooks there is nothing a user can set up', async () => {
+  const { driver } = await boot({ homeyOptions: { env: {} }, pair: false });
+  const session = createSession();
+  await driver.onPair(session);
+  const setup = await session.emit('get_setup');
+  assert.equal(setup.problem, 'not_configured');
+  assert.deepEqual(setup.connection, { editable: false, configured: false });
+  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'aaaa-bbbb-cccc-dddd' }), /not fully set up/);
+});
+
+test('guide: every text the two views use exists in both languages', () => {
+  const fsx = require('node:fs');
+  const pathx = require('node:path');
+  const flatten = (obj, prefix = '') => Object.entries(obj).flatMap(([k, v]) => (v && typeof v === 'object' ? flatten(v, prefix + k + '.') : [prefix + k]));
+  const en = flatten(JSON.parse(fsx.readFileSync(pathx.join(__dirname, '..', 'locales', 'en.json'), 'utf8')));
+  const no = flatten(JSON.parse(fsx.readFileSync(pathx.join(__dirname, '..', 'locales', 'no.json'), 'utf8')));
+  assert.deepEqual(en.slice().sort(), no.slice().sort());
+  for (const view of ['pair/setup.html', 'repair/status.html']) {
+    const html = fsx.readFileSync(pathx.join(__dirname, '..', 'drivers', 'safera-cloud', view), 'utf8');
+    const keys = Array.from(html.matchAll(/(?:data-i18n=|\btr\(\s*)["']([a-z0-9_.]+)["']/g)).map((m) => m[1]).filter((key) => !/[._]$/.test(key));
+    assert.ok(keys.length > 10, view);
+    for (const key of keys) assert.ok(en.includes(key), view + ' uses ' + key + ', which has no translation');
+    // Hvert element som skriptet henter med byId, må finnes i markeringen.
+    for (const [, id] of html.matchAll(/byId\('([a-z-]+)'\)/g)) assert.ok(html.includes('id="' + id + '"'), view + ' looks up #' + id + ', which is not in the markup');
+    assert.equal(/<script[^>]+src=/.test(html), false, 'a pairing view must not load homey.js itself');
+    assert.equal(html.includes('onHomeyReady'), false);
+  }
+});
+
+test('app: a stove guard deleted while the app was not running frees its place again', async () => {
+  const first = await boot();
+  for (const id of ['Sense_A1', 'Sense_A2', 'Sense_A3']) await first.addDevice(id);
+  assert.equal(first.app.confirmed.size, MAX_DEVICES);
+  // Appen stoppes. To enheter slettes i Homey uten at appen får beskjed. Så starter den igjen.
+  const context = await start({ env: ENV, settings: first.homey.settings.store });
+  for (const id of [DEVICE_ID, 'Sense_A1']) await createDevice(context, id);
+  await flush(context.homey);
+  assert.equal(context.app.confirmed.size, MAX_DEVICES, 'nothing is dropped at startup, before every device has had time to start');
+  const reconcile = Array.from(context.homey.timers.timeouts).find((h) => h.delay === 600000);
+  assert.ok(reconcile, 'a cleanup runs ten minutes after start');
+  context.homey.timers.timeouts.delete(reconcile);
+  reconcile.fn();
+  assert.equal(context.app.confirmed.get('Sense_A2').paired, false);
+  assert.equal(context.app.confirmed.get('Sense_A1').paired, true, 'devices that exist are left alone');
+  // Plassen er nå ledig for en ny komfyrvakt, uten å vente en time.
+  context.app.confirmShare(['Sense_NEW']);
+  assert.equal(context.app.isConfirmed('Sense_NEW'), true);
+  assert.equal(context.app.isConfirmed(DEVICE_ID), true);
+  assert.equal(context.app.confirmed.size, MAX_DEVICES);
 });

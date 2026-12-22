@@ -6,7 +6,9 @@
     "no_devices_found": "Safera delte ingen ny komfyrvakt med Homey. Gå tilbake, logg inn hos Safera, huk av komfyrvakten og trykk Connect.",
     "unexpected": "Noe uventet gikk galt. Prøv igjen.",
     "not_confirmed": "Safera har ikke bekreftet at denne komfyrvakten er delt med denne Homeyen. Åpne Reparer og logg inn hos Safera på nytt.",
-    "sign_in_failed": "Homey klarte ikke å begynne å lytte etter svaret fra Safera. Sjekk at Homey er på nett og prøv igjen."
+    "sign_in_failed": "Homey klarte ikke å begynne å lytte etter svaret fra Safera. Sjekk at Homey er på nett og prøv igjen.",
+    "invalid_sid": "Account SID ser ikke riktig ut. Kopier hele fra Dashboard-fanen i Safera Cloud, uten mellomrom.",
+    "invalid_token": "Auth Token ser ikke riktig ut. Trykk på øyet ved siden av den i Safera Cloud for å vise den, og kopier hele."
   },
   "common": {
     "copy": "Kopier",
@@ -35,7 +37,31 @@
     "state_all_paired": "Komfyrvaktene du delte, er allerede lagt til i Homey.",
     "state_expired": "Dette tok mer enn en halvtime, så innloggingen er utløpt. Start på nytt.",
     "open_again": "Åpne Safera igjen",
-    "state_full": "Homey kan følge høyst __max__ komfyrvakter. Fjern én i Homey før du legger til en ny."
+    "state_full": "Homey kan følge høyst __max__ komfyrvakter. Fjern én i Homey før du legger til en ny.",
+    "guide_title": "Koble Safera til Homey",
+    "guide_intro": "Safera må få vite hvor meldingene skal sendes. Det setter du opp én gang i Safera Cloud. Det tar omtrent fem minutter: du kopierer fem adresser herfra til Safera, og to koder fra Safera tilbake hit.",
+    "guide_tip": "Tips: Dette er enklest på en datamaskin. Åpne my.homey.app i nettleseren og legg til enheten der. Da har du Homey i én fane og Safera i en annen, og kan kopiere mellom dem.",
+    "guide_step1": "Åpne Safera Cloud og logg inn slik du pleier, med e-post, Google eller Facebook.",
+    "open_safera": "Åpne Safera Cloud",
+    "guide_step2": "Bla helt nederst på siden og trykk «Advanced settings». Trykk deretter «Settings».",
+    "guide_step3": "Finn overskriften «API» og trykk «Create new API connection». Når den spør etter et navn, skriver du:",
+    "guide_step3_note": "Sier Safera at du må bekrefte e-postadressen din først, gjør det og kom tilbake hit. Står det «API connection settings» på knappen, finnes tilkoblingen fra før: trykk på den og fortsett.",
+    "guide_step4": "Åpne fanen «Settings» i API-tilkoblingen. Under «Messages» er det tre felt. Lim hver adresse inn i feltet med samme navn, og trykk «Save».",
+    "guide_step5": "Litt lenger ned, under «Privacy», limer du inn disse to lenkene og trykker «Save» der også.",
+    "guide_step6": "Åpne fanen «Dashboard» og slå på bryteren under «Service». Hopper den tilbake til av, er ett av de fem feltene i de forrige trinnene tomt.",
+    "guide_step7": "På samme fane, under «Project info», står to koder. Kopier «ACCOUNT SID» inn i det første feltet under. Trykk på øyet ved «AUTH TOKEN» for å vise den, og kopier den inn i det andre.",
+    "guide_codes_note": "De to kodene lagres på din Homey og brukes bare til å åpne Saferas innloggingsside for deg. De er ikke passordet ditt.",
+    "url_daylog": "Daylog",
+    "url_event": "Event",
+    "url_user": "User info",
+    "url_privacy": "Privacy Policy URL",
+    "url_terms": "Terms of Service URL",
+    "sid": "ACCOUNT SID",
+    "token": "AUTH TOKEN",
+    "guide_save": "Lagre og fortsett",
+    "guide_help": "Saferas egen veiledning",
+    "guide_again": "Sett opp Safera-tilkoblingen på nytt",
+    "share_error_hint": "Står det «ERROR Authorization» på Saferas side, er en av de to kodene feil. Gå tilbake og sett opp Safera-tilkoblingen på nytt."
   },
   "repair": {
     "title": "Safera-tilkobling",

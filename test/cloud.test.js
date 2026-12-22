@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { decodeDaylog, DaylogError, crc16ccitt } = require('../lib/cloud/daylog');
-const { describeEvent, resolveEventTime, isTestEvent } = require('../lib/cloud/events');
+const { describeEvent, resolveEventTime, decideBasis, isTestEvent } = require('../lib/cloud/events');
 const { parseMessage, detectDeviceMessageType } = require('../lib/cloud/push');
 const { CATEGORY, PushError } = require('../lib/cloud/errors');
 const setup = require('../lib/cloud/setup');
@@ -93,28 +93,49 @@ test('events: fire extinguishing and unknown codes never change alarm state', ()
   for (const code of [16, 5, 31, 999]) assert.equal(describeEvent(code).kind, 'notice');
 });
 
-test('events: an impossible reading proves the other one', () => {
+test('events: a single event is read as the delivery that looks on time', () => {
   const received = 1_800_000_000_000;
   const sec = received / 1000;
-  // Øst for Greenwich, lokal tid i tidsstempelet: UTC-tolkningen havner to timer inn i framtiden.
-  assert.deepEqual(resolveEventTime(sec - 2 + 7200, 7200, received), { observedAt: received - 2000, basis: 'local', proven: true });
-  // Vest for Greenwich, UTC i tidsstempelet: lokal-tolkningen havner i framtiden.
-  assert.deepEqual(resolveEventTime(sec - 2, -18000, received), { observedAt: received - 2000, basis: 'utc', proven: true });
-  // Begge mulige: nærmest mottak velges, men ingenting er bevist.
-  assert.deepEqual(resolveEventTime(sec - 2, 7200, received), { observedAt: received - 2000, basis: 'utc', proven: false });
-  assert.deepEqual(resolveEventTime(sec - 5, 0, received), { observedAt: received - 5000, basis: 'utc', proven: false });
+  // Lokal tid i tidsstempelet (+2 t), levert i løpet av sekunder.
+  assert.deepEqual(resolveEventTime(sec - 2 + 7200, 7200, received), { observedAt: received - 2000, basis: 'local', evidence: 'local' });
+  // UTC i tidsstempelet, levert i løpet av sekunder.
+  assert.deepEqual(resolveEventTime(sec - 2, 7200, received), { observedAt: received - 2000, basis: 'utc', evidence: 'utc' });
+  assert.deepEqual(resolveEventTime(sec - 2, -18000, received), { observedAt: received - 2000, basis: 'utc', evidence: 'utc' });
+  // Uten tidssone er det ingenting å avgjøre.
+  assert.deepEqual(resolveEventTime(sec - 5, 0, received), { observedAt: received - 5000, basis: 'utc', evidence: null });
+  // Levert sent: ingen av tolkningene er i tide, så hendelsen er ikke et bevis for noe.
+  const late = resolveEventTime(sec - 40 * 60, 7200, received);
+  assert.equal(late.evidence, null);
+  assert.equal(late.basis, 'utc', 'without evidence the reading closest to receipt is used');
+  // En tolkning som havner langt inn i framtiden, velges aldri når den andre er mulig.
+  assert.equal(resolveEventTime(sec + 3600, 7200, received).basis, 'local');
 });
 
-test('events: a proven basis is kept for late deliveries', () => {
+test('events: once the device is decided, every event is read the same way', () => {
   const received = 1_800_000_000_000;
   const sec = received / 1000;
   // Hendelsen skjedde for tre timer siden, tidsstempelet er lokal tid (+2 t).
   const stamp = sec - 3 * 3600 + 7200;
-  // Uten lås gjetter nærhetsregelen feil vei: den ser ut til å være én time gammel.
-  assert.equal(resolveEventTime(stamp, 7200, received).observedAt, received - 3600 * 1000);
-  // Med bevist grunnlag blir den riktig datert.
-  assert.deepEqual(resolveEventTime(stamp, 7200, received, 'local'), { observedAt: received - 3 * 3600 * 1000, basis: 'local', proven: false });
-  assert.equal(resolveEventTime(stamp, 7200, received, 'utc').observedAt, stamp * 1000);
+  assert.equal(resolveEventTime(stamp, 7200, received).observedAt, received - 3600 * 1000, 'undecided: the guess is one hour old');
+  assert.equal(resolveEventTime(stamp, 7200, received, 'local').observedAt, received - 3 * 3600 * 1000, 'decided: three hours old, which is right');
+  // Også en hendelse som tilfeldigvis ser ut som en levering i tide på den ANDRE måten:
+  // forsinkelsen er nesten lik tidssonen. Den leses som enheten ellers leses, og er en time gammel.
+  const coincidence = resolveEventTime(sec - 3600 + 3600 - 60, 3600, received, 'local');
+  assert.equal(coincidence.observedAt, received - 3660 * 1000);
+  assert.equal(coincidence.evidence, 'utc', 'it is still counted as a (misleading) piece of evidence');
+});
+
+test('events: evidence must be repeated and one-sided before it decides anything', () => {
+  assert.equal(decideBasis({ utc: 0, local: 0 }), null);
+  assert.equal(decideBasis({ utc: 0, local: 1 }), null, 'one event decides nothing');
+  assert.equal(decideBasis({ utc: 0, local: 2 }), 'local');
+  assert.equal(decideBasis({ utc: 2, local: 0 }), 'utc');
+  assert.equal(decideBasis({ utc: 50, local: 2 }), 'utc', 'two odd events do not outweigh fifty normal ones');
+  assert.equal(decideBasis({ utc: 3, local: 2 }), null, 'contested evidence decides nothing');
+  assert.equal(decideBasis({ utc: 4, local: 2 }), null);
+  assert.equal(decideBasis({ utc: 5, local: 2 }), 'utc');
+  assert.equal(decideBasis(null), null);
+  assert.equal(decideBasis({ utc: 'x', local: NaN }), null);
 });
 
 test('daylog: checksum matches the published CRC-16/CCITT-FALSE check value', () => {
@@ -257,14 +278,4 @@ test('setup: masking hides identifiers', () => {
   assert.equal(setup.maskId(undefined), '');
 });
 
-test('events: on-time delivery beats an earlier proof, so one bad event cannot age every alarm', () => {
-  const received = 1_800_000_000_000;
-  const sec = received / 1000;
-  // Grunnlaget er (feilaktig) låst til lokal tid. En ekte hendelse med UTC-tid kommer i tide.
-  assert.deepEqual(resolveEventTime(sec - 3, 7200, received, 'local'), { observedAt: received - 3000, basis: 'utc', proven: false });
-  // Og motsatt vei.
-  assert.deepEqual(resolveEventTime(sec - 3 + 7200, 7200, received, 'utc'), { observedAt: received - 3000, basis: 'local', proven: true });
-  // Låsen brukes bare når ingen av tolkningene ser ut som en levering i tide.
-  assert.equal(resolveEventTime(sec - 40 * 60, 7200, received, 'local').basis, 'local');
-  assert.equal(resolveEventTime(sec - 40 * 60, 7200, received, 'utc').basis, 'utc');
-});
+

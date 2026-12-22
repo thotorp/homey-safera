@@ -3,7 +3,10 @@
 const Homey = require('homey');
 const { EventRouter, SESSION_TTL_MS } = require('./lib/services/event-router');
 const { WebhookManager } = require('./lib/services/webhook-manager');
-const { buildActivationLink, validCredential, MAX_DEVICES } = require('./lib/cloud/setup');
+const {
+  buildActivationLink, buildPartnerUrls, validCredential, MAX_DEVICES,
+  PRIVACY_URL, TERMS_URL, SAFERA_CLOUD_URL, SAFERA_GUIDE_URL, CONNECTION_NAME,
+} = require('./lib/cloud/setup');
 const { validDeviceId } = require('./lib/cloud/push');
 const { resolveAlarm, resolveCooking, resolveBattery } = require('./lib/normalized/capabilities');
 const { isFresherThan, MINUTE, HOUR } = require('./lib/normalized/freshness');
@@ -13,6 +16,8 @@ const SETTING_CONFIRMED = 'confirmed';
 // En bekreftet deling som aldri ble til en enhet i Homey, ryddes bort etter så lang tid.
 const UNPAIRED_CONFIRMATION_TTL_MS = 60 * 60 * 1000;
 // En registrering som feiler, prøves igjen med økende ventetid.
+// Så lenge etter oppstart har alle enheter rukket å melde seg. Først da kan vi se hvilke som mangler.
+const RECONCILE_DELAY_MS = 10 * 60 * 1000;
 const RETRY_FIRST_MS = 30 * 1000;
 const RETRY_MAX_MS = 15 * 60 * 1000;
 const DEDUPE_SAVE_DELAY_MS = 5000;
@@ -69,6 +74,7 @@ class SaferaApp extends Homey.App {
     this.loadConfig();
     this.registerFlowCards();
     await this.syncWebhooks();
+    this.later(RECONCILE_DELAY_MS, () => this.reconcileConfirmed());
   }
 
   async onUninit() {
@@ -113,6 +119,10 @@ class SaferaApp extends Homey.App {
     this.partner = validCredential(config.SAFERA_SID) && validCredential(config.SAFERA_TOKEN)
       ? { sid: config.SAFERA_SID, token: config.SAFERA_TOKEN }
       : null;
+    // Følger Safera-tilkoblingen med appen (env.json eller den lokale fila), er den felles for
+    // alle og kan ikke endres herfra. Ellers settes den opp av brukeren selv, i paringen.
+    const builtIn = (source) => Boolean(pick(source.SAFERA_SID) && pick(source.SAFERA_TOKEN));
+    this.partnerEditable = !builtIn(env) && !builtIn(local);
     const missing = CONFIG_KEYS.filter((key) => !config[key]);
     if (missing.length > 0) this.error('Missing configuration:', missing.join(', '));
   }
@@ -124,8 +134,46 @@ class SaferaApp extends Homey.App {
 
   /** @returns {?string} en feilkode, eller null når alt er i orden */
   getProblem() {
-    if (!this.isReady()) return 'not_configured';
+    if (!this.webhooks.isConfigured()) return 'not_configured';
+    // Appen kan motta, men vet ikke hvilken Safera-tilkobling den hører til. Det kan brukeren ordne.
+    if (this.partner === null) return this.partnerEditable ? 'needs_connection' : 'not_configured';
     return this.webhooks.getStatus().problem;
+  }
+
+  /**
+   * Det veiledningen i paringen trenger for å sette opp Safera-tilkoblingen. Adressene er de
+   * samme for alle og inneholder ingen hemmelighet. Kodene (SID og token) gis aldri ut igjen.
+   */
+  getConnectionSetup() {
+    const editable = this.partnerEditable && this.webhooks.isConfigured();
+    const setup = { editable, configured: this.partner !== null };
+    if (!editable) return setup;
+    return {
+      ...setup,
+      name: CONNECTION_NAME,
+      urls: buildPartnerUrls({
+        deviceWebhookId: this.webhooks.slots.device.credentials.id,
+        userWebhookId: this.webhooks.slots.user.credentials.id,
+      }),
+      privacyUrl: PRIVACY_URL,
+      termsUrl: TERMS_URL,
+      saferaUrl: SAFERA_CLOUD_URL,
+      guideUrl: SAFERA_GUIDE_URL,
+    };
+  }
+
+  /**
+   * Lagrer kodene til Safera-tilkoblingen brukeren selv har opprettet. De ligger i appens
+   * innstillinger på denne Homeyen. De er ikke brukerens passord, og de gir ikke tilgang til
+   * noens data: de forteller bare Safera hvilken tjeneste brukeren samtykker til.
+   */
+  saveConnection({ sid, token } = {}) {
+    if (!this.partnerEditable || !this.webhooks.isConfigured()) throw new Error('not_configured');
+    if (!validCredential(sid)) throw new Error('invalid_sid');
+    if (!validCredential(token)) throw new Error('invalid_token');
+    this.homey.settings.set('safera_sid', sid.trim());
+    this.homey.settings.set('safera_token', token.trim());
+    this.loadConfig();
   }
 
   // ------------------------------------------------------------- webhook
@@ -236,6 +284,26 @@ class SaferaApp extends Homey.App {
     if (!entry || entry.paired) return;
     entry.paired = true;
     this.saveConfirmed();
+  }
+
+  /**
+   * En enhet kan være slettet mens appen ikke kjørte. Da fikk vi aldri beskjed, og bekreftelsen
+   * ville beholdt plassen sin for alltid. Dette kjøres en god stund etter oppstart, når alle
+   * enheter som finnes har meldt seg: en bekreftelse merket «i bruk» uten en enhet regnes fra nå
+   * som ubrukt, og ryddes bort på vanlig måte om den ikke tas i bruk igjen innen en time.
+   */
+  reconcileConfirmed() {
+    const paired = new Set(this.router.pairedIds());
+    const now = Date.now();
+    let changed = false;
+    for (const [id, entry] of this.confirmed) {
+      if (entry.paired && !paired.has(id)) {
+        entry.paired = false;
+        entry.at = now;
+        changed = true;
+      }
+    }
+    if (changed) this.saveConfirmed();
   }
 
   /** Enheten er slettet i Homey. Da skal vi heller ikke lytte etter den lenger. */

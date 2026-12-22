@@ -61,6 +61,7 @@ The router repeats the check on the Homey: a device message is accepted only for
 - When a device with a confirmed serial number starts, the confirmation is marked as in use (`paired`). That mark is stored, so it does not depend on which devices have started when the app prunes.
 - When four serial numbers are confirmed, a new one pushes out the oldest confirmation that is not in use. If all four are in use, the new one is not confirmed.
 - A confirmation that is not in use after one hour is dropped the next time the webhooks are synced. One that is in use is kept across restarts.
+- A device can be deleted while the app is not running, and then the app is never told. Ten minutes after each start, when every existing device has started, a confirmation marked as in use without a device is marked as not in use, and is then dropped as above.
 - Deleting a device forgets its confirmation.
 - A paired device whose serial number is not confirmed is unavailable with "Safera has not confirmed that this stove guard is shared with this Homey". It is repaired with "Sign in to Safera again", which confirms it again without touching the device.
 
@@ -111,20 +112,29 @@ Six values, read at start and again when "Start listening again" in repair or "T
 
 `WEBHOOK_DEVICE_ID`, `WEBHOOK_DEVICE_SECRET`, `WEBHOOK_USER_ID`, `WEBHOOK_USER_SECRET`, `SAFERA_SID`, `SAFERA_TOKEN`.
 
-For each value the app looks in `env.json` first, then in the app setting with the same name in lower case, then in `lib/local-config.js`. The names that are present are logged, never the values. How the values are created is described in the README under "For the developer: one-time setup".
+For each value the app looks in `env.json` first, then in the app setting with the same name in lower case, then in `lib/local-config.js`. When `SAFERA_SID` and `SAFERA_TOKEN` do not ship with the app, the pairing wizard shows a setup guide and stores the two values the user enters in the app settings `safera_sid` and `safera_token` (see "Setup guide" below). The names that are present are logged, never the values. How the values are created is described in the README under "For the developer: one-time setup".
 
 The two halves are needed for different things:
 
 - **The four webhook values** are needed to receive anything. Without them devices are unavailable.
-- **SID and token** are needed only to build the sign-in link. A build that lacks only these still receives for the devices it already has, but cannot open a sign-in, so nothing new can be paired and "Sign in to Safera again" does not work.
+- **SID and token** are needed only to build the sign-in link. A build that lacks only these still receives for the devices it already has. Pairing then starts with the setup guide instead of the sign-in.
 
 The app is ready for sign-in when both webhooks have an id and a secret and the SID and token have a valid form.
+
+## Setup guide
+
+The app can be built in two ways:
+
+- **With** `SAFERA_SID` and `SAFERA_TOKEN` in `env.json`. Every installed copy then uses the same Safera connection, and users only sign in. The connection cannot be changed from the app.
+- **Without** them. The first time a device is added, pairing shows a guide (`guide` step in `pair/setup.html`) that takes the user through creating an API connection in their own Safera Cloud account: seven numbered steps with a Copy button for the connection name, the three webhook addresses and the two policy links, and two fields for the ACCOUNT SID and AUTH TOKEN that Safera shows afterwards. `save_connection` checks their form and stores them in the app settings on that Homey. Pairing then continues with the sign-in. From then on the first pairing screen has a link to run the guide again, for the case where a code was pasted wrong.
+
+The addresses in the guide are the same for everyone and contain no secret. The webhook secrets are never sent to the view, and the token is never sent back to it after it has been saved. The guide follows the labels in Safera's own portal code and support article. It has not been walked through against the real portal yet.
 
 ## Message checks
 
 In order, for every incoming message:
 
-1. Rate limit. A message on the device webhook whose `data.id` is a stove guard this Homey follows counts against that stove guard: 60 per minute, whether the rest of the message is valid or not. Every other message counts against a shared budget of 600 per minute per Homey. A flood addressed to one stove guard therefore cannot use up the budget of another, or of a sign-in.
+1. Rate limit. A message on the device webhook whose `data.id` is a stove guard this Homey follows counts against that stove guard: 60 per minute, whether the rest of the message is valid or not. A message that only reveals its serial number after parsing (JSON sent as text) is counted against the stove guard at that point. Every other message counts against a shared budget of 600 per minute per Homey. A flood addressed to one stove guard therefore cannot use up the budget of another, or of a sign-in.
 2. Body: an object, or a JSON string, with a `data` object or JSON string. At most 16 KiB. An empty body counts as a probe.
 3. Type: on the user webhook it is user info. On the device webhook `data.daylog` means daily log and `data.event` means event.
 4. Fields: serial number form, event code, timestamp and time zone ranges. A daily log must be 512 bytes, version 4, with a valid CRC16.
@@ -149,19 +159,23 @@ The summary is kept in memory only and is lost when the app restarts.
 
 ## Event time
 
-Safera documents the event `timestamp` as Unix time with a `timezone` next to it, but does not say whether the timestamp is UTC or local time. `resolveEventTime(timestamp, timezone, receivedAt, locked)` in `lib/cloud/events.js` returns `{ observedAt, basis, proven }`:
+Safera documents the event `timestamp` as Unix time with a `timezone` next to it, but does not say whether the timestamp is UTC or local time. For the daily log it says local time. Until real events settle it, the app handles both.
 
-In this order:
+**Order never depends on the answer.** Events from the same stove guard are ordered by the stove guard's own timestamps, compared as they arrived. That order is right whether the stamps are UTC or local time, and also when the stove guard's clock is a little wrong. Each aspect remembers the raw stamp, the time zone and the time of receipt of the event that set it. Real time is compared instead when the state was set by a daily log or by Homey itself, or when the time zone has changed between the two events (daylight saving).
 
-1. With time zone 0 the two readings are the same. Nothing is decided and nothing is proven.
-2. A reading that lies more than five minutes after the time of receipt is impossible. If exactly one reading is impossible, the other is **proven**.
-3. Events are normally delivered within seconds. If exactly one reading lies within five minutes of the time of receipt, that reading is used. This comes before an earlier proof, so that one wrong or false event can never make real, on-time alarms look hours old.
-4. Otherwise the event was delivered late, and the reading already proven for the device (`locked`) is used.
-5. Without a proof, the reading closest to the time of receipt is used.
+**Real time is needed for two things:** whether an event is fresh enough to fire a Flow card, and how it stands against a daily log. `resolveEventTime(timestamp, timezone, receivedAt, basis)` in `lib/cloud/events.js` returns `{ observedAt, basis, evidence }`:
 
-The reducer makes the final decision per device. When a reading is proven it is stored in the device state (`eventBasis`) and decides how late events from that stove guard are read. Without it, a late event could be read the wrong way and look fresh. A later proof replaces it, and "Forget remembered status" clears it. How often each reading was used is counted per device (`timeBasis`) and shown in diagnostics as `eventTimeBasis`.
+1. With time zone 0 the two readings are the same and there is nothing to decide.
+2. Events are normally delivered within seconds. When exactly one reading lies within five minutes of the time of receipt, the event is a piece of **evidence** for that reading.
+3. The evidence is counted per stove guard (`evidence` in the device state). `decideBasis` calls the stove guard decided when one reading has at least two pieces of evidence and more than twice as many as the other. One wrong, delayed or false event therefore decides nothing.
+4. When the stove guard is decided, every event from it is read that way, also the ones that are delivered late.
+5. Until then, an event is read as the delivery that looks on time, and otherwise as the reading closest to the time of receipt that does not lie in the future.
 
-Every time that is kept in the state is floored to a whole second, like Safera's own timestamps. Events are ordered by the stove guard's own timestamps, also when its clock runs a little ahead of Homey's, because replacing them with arrival times would let an older event that is delivered late overwrite a newer one. An event dated more than ten minutes ahead is rejected on arrival, which bounds how long a false event can shadow real ones. The end time of a daily log is never kept later than the time of receipt.
+"Forget remembered status" clears the evidence. The counters are halved when they pass 200, so that recent evidence always counts. How often each reading was used is shown in diagnostics as `eventTimeBasis`, and the evidence as `eventTimeEvidence`.
+
+Every time that is kept in the state is floored to a whole second, like Safera's own timestamps. An event dated more than ten minutes ahead is rejected on arrival. The end time of a daily log is never kept later than the time of receipt.
+
+One exception goes toward active: if what Homey knows is "not active" but was dated after Homey received it (the stove guard's clock ran ahead), a later alarm is accepted even when its stamp looks older, because the clock may have been corrected in between. The opposite never applies.
 
 ## State model
 
@@ -177,7 +191,7 @@ Every aspect has three values. Unknown is never shown as off, clear or zero. Whe
 
 ### Rules for events
 
-- An event that is older than the current state of its aspect changes nothing.
+- An event that is older than the current state of its aspect changes nothing. "Older" is decided as described under Event time.
 - An event with the same time as the current state is applied. Times have whole seconds, so two events can share one, and then the one that arrived last decides. Otherwise a clearing in the same second as the alarm would be dropped.
 - An event received more than one hour after it happened updates the state but fires none of the app's Flow triggers.
 - Event 9 (total reset of the stove guard) sets every aspect to unknown and dates it at the reset: alarm, cooking, error, water and battery. That also holds for an aspect that was already unknown, so an event from before the reset that is delivered late cannot be applied on top of it. An aspect that is already newer than the reset is left alone. The result is unknown, never clear.
@@ -190,7 +204,7 @@ Every aspect has three values. Unknown is never shown as off, clear or zero. Whe
 - **Order.** Only a daily log that ends later than the newest one seen moves anything. An older or repeated log is ignored. The newest end time is kept as a watermark.
 - **Too old to show.** A daily log that is more than 36 hours old on arrival is history. It is not shown as the latest measurement, it does not change the daily counters, and so it gives no Insights point. It still advances the watermark and still fires "A daily log was received", with its delay in the tag.
 - **Unknown to clear.** Only a full daily log (at least 23 hours) that is delivered within 6 hours of its end can turn the stove alarm or the device error from unknown to clear: the alarm when the log has no alarms and no power cuts, the error when it has no error flags.
-- **Missed alarms.** If the log reports more alarms than the stove alarm events Homey saw in that period, something was missed. A known "clear" then becomes unknown, unless the clearing is newer than the last half hour the log marks with an alarm. The time of the clearing is kept, so that the alarm event itself still counts as new, and still fires its Flow card, if it arrives after the log.
+- **Missed alarms.** If the log reports more alarms than the stove alarm events Homey saw in that period, something was missed. A state that is not active then becomes unknown, unless it is newer than the last half hour the log marks with an alarm. The time already known is kept, so that the alarm event itself still counts as new, and still fires its Flow card, if it arrives after the log. The start of that half hour is remembered as `missedAt`: a clearing from before it, for example from an earlier alarm the same day whose events arrive late, gives unknown and not clear. If the log has a count but no time marks, the missed alarm is assumed to be at the very end of the log. `missedAt` is dropped by a clearing after it, or by the next full quiet log.
 - **Error flags after a clear.** If the log has error flags and the error was known as clear before the log ended, the error becomes unknown.
 - **Active stays active.** An active alarm or an active error is never changed by a daily log.
 - **Error evidence.** The sensor unit's battery flags (bits 9 and 13) are left out, because the battery has its own aspect. So are the power control unit's bits 6, 8, 9 and 11, which Safera marks as not critical or unused.
@@ -198,7 +212,7 @@ Every aspect has three values. Unknown is never shown as off, clear or zero. Whe
 
 ### Forget remembered status
 
-The repair action (`forget_state` in `driver.js`, `forgetState` in `device.js`) sets alarm, cooking, error, water and battery to unknown, locally, and clears the proven event time basis. The aspects are dated ten minutes before the action, because the stove guard's clock may run behind Homey's and a real event right afterwards must not be discarded as older. Measurements, daily counters, the last event and the stored history are kept. Nothing is sent to Safera or to the stove guard.
+The repair action (`forget_state` in `driver.js`, `forgetState` in `device.js`) sets alarm, cooking, error, water and battery to unknown, locally, and clears the evidence for how event times are read. The aspects are dated ten minutes before the action, because the stove guard's clock may run behind Homey's and a real event right afterwards must not be discarded as older, but never earlier than what was already known, so that nothing older than that can come back. Measurements, daily counters, the last event and the stored history are kept. Nothing is sent to Safera or to the stove guard.
 
 ## Capabilities
 
@@ -219,9 +233,10 @@ Homey's own Flow cards for standard capabilities, for example "the alarm turned 
 | Where | What | Secret |
 |---|---|---|
 | App setting `dedupe` | Content keys of the last 500 handled messages, each with the time it was received. For an event: serial number, event code, timestamp and the four event parameters. For a daily log: serial number, end time and day count | No |
-| App setting `confirmed` | The confirmed serial numbers, at most four, each with the time of confirmation | No |
+| App setting `confirmed` | The confirmed serial numbers, at most four, each with the time of confirmation and whether a device uses it | No |
+| App settings `safera_sid`, `safera_token` | Only when the connection was set up with the guide in pairing: the ACCOUNT SID and AUTH TOKEN of the user's own API connection | No. They identify the connection and are part of every sign-in link |
 | Device data | Safera device serial (`id`) | No |
-| Device store `state` | Aspect states with times, last event, time of the last message, the last shown daily log (latest sample, daily counters, stove type, error flags), the daily log watermark, the times of the last stove alarm events, the proven event time basis and its counters | No |
+| Device store `state` | Aspect states with times, last event, time of the last message, the last shown daily log (latest sample, daily counters, stove type, error flags), the daily log watermark, the times of the last stove alarm events, for each aspect the raw stamp, time zone and time of receipt of the event that set it, the evidence for how event times are read and the counters of how they were read | No |
 | Device store `quality` | Last data quality, so that "stale" and "recovered" fire once | No |
 | Memory only | Open sign-in sessions with their one-time codes and device lists, message statistics, shape of the last message | No |
 | `env.json` (not in git), built into the app package | The six configuration values | The two webhook secrets |

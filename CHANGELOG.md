@@ -6,6 +6,7 @@ Revised: 2026-12-22
 
 First test version. Not yet verified against a real Safera account or device.
 
+- A setup guide in pairing for builds without a shared Safera connection: seven steps with Copy buttons, in English and Norwegian.
 - Receives Safera Cloud "API connection" webhooks (events, daily logs, user info) through two Homey cloud webhooks.
 - Uses one shared API connection in Safera Cloud, created once by the app developer. Users create nothing and copy no addresses or keys.
 - Pairing is a sign-in on Safera's own page with email, Google or Facebook: Agree, tick the stove guard, Connect, then choose the device in Homey.

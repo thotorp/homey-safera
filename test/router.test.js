@@ -389,3 +389,16 @@ test('webhooks: stop unregisters everything and stays stopped', async () => {
   await m.sync();
   assert.equal(live.size, 0);
 });
+
+test('the per stove guard limit also covers bodies that arrive as JSON text', async () => {
+  const s = setup({ deviceLimit: 3, limiter: new RateLimiter({ limit: 1000 }) });
+  s.router.registerDevice(DEVICE_ID, s.handler);
+  let accepted = 0;
+  for (let i = 0; i < 50; i++) {
+    const body = eventBody(DEVICE_ID, 6, T0 + i);
+    const asText = i % 2 ? JSON.stringify(body) : { data: JSON.stringify(body.data) };
+    if ((await s.router.handleMessage('device', dev(asText))).ok) accepted += 1;
+  }
+  assert.equal(accepted, 3, 'the text forms are charged to the stove guard too');
+  assert.equal(s.received.events.length, 3);
+});

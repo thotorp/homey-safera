@@ -282,7 +282,7 @@ test('order follows the stove guard\'s own clock, also when it runs ahead of Hom
 test('event time: a device that stamps local time is learned, and late events are then dated right', () => {
   // Tre hendelser i tide, med lokal tid i tidsstempelet (+2 t).
   let state = createState();
-  for (const [code, offset] of [[3, 0], [4, 600], [6, 900]]) {
+  for (const [code, offset] of [[3, 0], [4, 700], [6, 1400]]) {
     state = applyEvent(state, ev(code, T0 + offset + 7200, T0 + offset + 2, { timezone: 7200 })).state;
   }
   assert.deepEqual(state.evidence, { utc: 0, local: 3 });
@@ -449,8 +449,8 @@ test('total reset: what was remembered becomes unknown, never clear', () => {
 
 test('forget: every aspect becomes unknown, measurements stay', () => {
   let state = applyEvent(createState(), ev(1, T0)).state;
-  for (const offset of [10, 20, 30]) state = applyEvent(state, ev(6, T0 + offset + 7200, T0 + offset + 2, { timezone: 7200 })).state;
-  state = applyDaylog(state, log({ endUtcSec: T0 + 100 }, T0 + 160)).state;
+  for (const offset of [10, 700, 1400]) state = applyEvent(state, ev(6, T0 + offset + 7200, T0 + offset + 2, { timezone: 7200 })).state;
+  state = applyDaylog(state, log({ endUtcSec: T0 + 1500 }, T0 + 1560)).state;
   assert.deepEqual(state.evidence, { utc: 0, local: 3 });
   const forgotten = forgetAspects(state, (T0 + 3600) * 1000);
   for (const key of ['alarm', 'cooking', 'error', 'water', 'battery']) assert.equal(forgotten[key].state, 'unknown');
@@ -572,4 +572,91 @@ test('battery: an old log can raise a warning but cannot say the battery is fine
   assert.equal(triggers(oldLow).includes('battery_warning_received'), false);
   const onTime = applyDaylog(createState(), log({ endUtcSec: T0 }, T0 + 60));
   assert.equal(onTime.state.battery.state, 'ok');
+});
+
+// ------------------------------------------------------------- fjerde kontrollrunde
+
+test('daylog: a missed alarm is remembered also while an earlier alarm is still active', () => {
+  // Alarm kl. 14 mottatt i tide. Døgnloggen sier to alarmer: én til som vi aldri så.
+  let state = applyEvent(createState(), ev(1, T0 + 14 * HOUR)).state;
+  const end = T0 + 24 * HOUR;
+  state = applyDaylog(state, log({ endUtcSec: end, alarms: 2 }, end + 60)).state;
+  assert.equal(state.alarm.state, 'active', 'an active alarm is never changed by a daily log');
+  assert.equal(typeof state.alarm.missedAt, 'number');
+  // Kvitteringen fra 14.05 kommer etter loggen. Den gjelder ikke alarmen vi gikk glipp av.
+  const r = applyEvent(state, ev(21, T0 + 14 * HOUR + 300, end + 120));
+  assert.equal(r.state.alarm.state, 'unknown');
+  assert.equal(triggers(r).includes('cooking_alarm_cleared'), false, 'no "cleared" card while the app does not know');
+  assert.ok(triggers(r).includes('safera_event_received') || r.live === false);
+});
+
+test('forget: a late clear from an earlier alarm cannot answer for a newer one, however it is read', () => {
+  // Enheten stempler lokal tid (+1 t). Alarm for 30 minutter siden, mottatt i tide.
+  const tz = 3600;
+  let state = createState();
+  for (const offset of [-9000, -8000, -7000]) state = applyEvent(state, ev(6, T0 + offset + tz, T0 + offset + 2, { timezone: tz })).state;
+  state = applyEvent(state, ev(1, T0 - 1800 + tz, T0 - 1798, { timezone: tz })).state;
+  assert.equal(state.alarm.state, 'active');
+  // Brukeren trykker «Glem». Bevisene for tidstolkningen er dermed borte.
+  const forgotten = forgetAspects(state, T0 * 1000);
+  // En kvittering fra en TIDLIGERE alarm (for 65 minutter siden) leveres nå. Gjettet som UTC
+  // ville den sett fem minutter gammel ut.
+  const r = applyEvent(forgotten, ev(21, T0 - 65 * 60 + tz, T0 + 60, { timezone: tz }));
+  assert.equal(r.state.alarm.state, 'unknown', 'a guess is not enough to turn unknown into clear');
+  assert.equal(r.live, false);
+  assert.equal(triggers(r).includes('cooking_alarm_cleared'), false);
+});
+
+test('forget: a state dated ahead by a fast clock does not survive as a shadow', () => {
+  // Kvittering stemplet åtte minutter fram (klokka gikk foran), mottatt ved T0.
+  const state = applyEvent(createState(), ev(21, T0 + 480, T0 + 1)).state;
+  const forgotten = forgetAspects(state, (T0 + 60) * 1000);
+  assert.ok(forgotten.alarm.since <= (T0 + 60) * 1000, 'nothing is kept later than now');
+  // Klokka er stilt. En ekte alarm to minutter senere slipper gjennom.
+  const r = applyEvent(forgotten, ev(1, T0 + 180, T0 + 181));
+  assert.equal(r.state.alarm.state, 'active');
+});
+
+test('event time: an undecided device does not fire a late event as live', () => {
+  // Ny enhet, lokal tid (+2 t). Alarm for 2,5 time siden leveres nå. Som UTC ser den 30 min gammel ut.
+  const r = applyEvent(createState(), ev(1, T0 + 7200, T0 + 9000, { timezone: 7200 }));
+  assert.equal(r.state.alarm.state, 'active', 'the state is still updated');
+  assert.equal(r.live, false);
+  assert.deepEqual(r.effects, []);
+  // En hendelse i tide er derimot fersk, også fra en ny enhet.
+  const onTime = applyEvent(createState(), ev(1, T0 + 7200, T0 + 3, { timezone: 7200 }));
+  assert.equal(onTime.live, true);
+  assert.ok(triggers(onTime).includes('cooking_alarm_raised'));
+});
+
+test('event time: a whole queue delivered at once counts as one piece of evidence', () => {
+  // Lokal tid (+2 t), lært gjennom tre hendelser i tide.
+  const tz = 7200;
+  let state = createState();
+  for (const offset of [-9000, -8000, -7000]) state = applyEvent(state, ev(6, T0 + offset + tz, T0 + offset + 2, { timezone: tz })).state;
+  assert.deepEqual(state.evidence, { utc: 0, local: 3 });
+  // Utfall i to timer. Fem hendelser fra T0 og utover leveres samtidig ved T0+7260.
+  const fired = [];
+  for (const [code, offset] of [[3, 0], [1, 120], [2, 135], [21, 200], [4, 260]]) {
+    const r = applyEvent(state, ev(code, T0 + offset + tz, T0 + 7260, { timezone: tz }));
+    state = r.state;
+    fired.push(...triggers(r));
+  }
+  assert.deepEqual(state.evidence, { utc: 1, local: 3 }, 'the burst cannot outvote what was learned over days');
+  assert.deepEqual(fired, [], 'nothing two hours old is fired as live');
+  assert.equal(state.alarm.state, 'clear');
+  assert.equal(state.alarm.since, (T0 + 200) * 1000);
+  assert.deepEqual(state.raises.filter((t) => t >= T0 * 1000), [(T0 + 120) * 1000, (T0 + 135) * 1000], 'the alarm is not recorded twice two hours apart');
+});
+
+test('stored state from an older version is read without leftovers', () => {
+  const old = { v: 1, alarm: { state: 'clear', since: T0 * 1000, basis: 'event', type: null }, eventBasis: 'local', timeBasis: { utc: 1, local: 2 } };
+  const revived = reviveState(old);
+  assert.equal(revived.eventBasis, undefined);
+  assert.deepEqual(revived.evidence, { utc: 0, local: 0 });
+  assert.equal(revived.alarm.stamp, null);
+  assert.equal(revived.alarm.missedAt, null);
+  // En ny alarm etter den lagrede tilstanden virker som den skal.
+  const r = applyEvent(revived, ev(1, T0 + 60));
+  assert.equal(r.state.alarm.state, 'active');
 });

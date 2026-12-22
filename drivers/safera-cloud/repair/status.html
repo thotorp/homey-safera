@@ -58,6 +58,7 @@
     <button class="homey-button-primary-full" id="sr-signin" data-i18n="pair.sign_in"></button>
     <p class="sr-note" data-i18n="pair.share_how"></p>
     <div class="sr-status" id="sr-share-status" hidden></div>
+    <p class="sr-note" id="sr-share-hint" data-i18n="repair.share_error_hint" hidden></p>
     <button class="homey-button-transparent" data-open="overview" data-i18n="common.back"></button>
   </section>
 
@@ -141,6 +142,7 @@
         // Knappen hjelper bare når registreringen har feilet. Mangler bekreftelsen, er det
         // «Logg inn hos Safera på nytt» som er veien.
         document.getElementById('sr-retry').hidden = o.listening !== 'registration_failed' && o.listening !== 'not_configured';
+        document.getElementById('sr-share-hint').hidden = !o.connectionEditable;
       }).catch(function (err) { Homey.alert(message(err)); });
     }
 

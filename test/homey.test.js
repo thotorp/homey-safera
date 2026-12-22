@@ -852,7 +852,7 @@ test('guide: without a Safera connection, pairing offers the setup guide with ev
   assert.equal(text.includes('wh-dev-secret'), false, 'the webhook secrets never reach the view');
   assert.equal(text.includes('wh-usr-secret'), false);
   // Uten tilkobling kan ingen logge inn ennå, og ingenting blir liggende etter forsøket.
-  await assert.rejects(() => session.emit('start_sign_in'), /not fully set up/);
+  await assert.rejects(() => session.emit('start_sign_in'), /Safera is not connected to this Homey yet/);
   assert.deepEqual(app.router.activeRids(), []);
 });
 
@@ -860,10 +860,14 @@ test('guide: the two codes are checked, stored on the Homey, and then sign-in wo
   const { driver, app, homey, hook } = await boot({ homeyOptions: { env: WEBHOOKS_ONLY }, pair: false });
   const session = createSession();
   await driver.onPair(session);
-  await assert.rejects(() => session.emit('save_connection', { sid: '', token: 'aaaa-bbbb-cccc' }), /Account SID does not look right/);
-  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'has spaces in it' }), /Auth Token does not look right/);
-  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'x&redirect=https://evil' }), /Auth Token does not look right/);
-  await assert.rejects(() => session.emit('save_connection'), /Account SID does not look right/);
+  await assert.rejects(() => session.emit('save_connection', { sid: '', token: 'aaaa-bbbb-cccc' }), /ACCOUNT SID does not look right/);
+  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'has spaces in it' }), /AUTH TOKEN does not look right/);
+  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'x&redirect=https://evil' }), /AUTH TOKEN does not look right/);
+  await assert.rejects(() => session.emit('save_connection'), /ACCOUNT SID does not look right/);
+  // Safera viser tokenet slik til man trykker på øyet. Limer hun inn det, får hun vite hvorfor.
+  await assert.rejects(() => session.emit('save_connection', { sid: 'AbCdEf123456', token: 'xxx-xxx-xxx-xxx-xxx-xxx' }), /press the eye/i);
+  // De to kodene i feil felt.
+  await assert.rejects(() => session.emit('save_connection', { sid: '3f2b8c1e-9a4d-4e7b-8f1a-2c3d4e5f6a7b', token: 'Zk3LmN8pQr5StUv2WxYz' }), /wrong fields/);
   assert.equal(homey.settings.get('safera_sid'), null, 'a rejected attempt stores nothing');
 
   const saved = await session.emit('save_connection', { sid: '  AbCdEf123456 ', token: ' aaaa-bbbb-cccc-dddd\n' });
@@ -959,4 +963,48 @@ test('app: a stove guard deleted while the app was not running frees its place a
   assert.equal(context.app.isConfirmed('Sense_NEW'), true);
   assert.equal(context.app.isConfirmed(DEVICE_ID), true);
   assert.equal(context.app.confirmed.size, MAX_DEVICES);
+});
+
+test('guide: a build with half a connection never mixes its half with what the user typed', async () => {
+  for (const half of [{ SAFERA_SID: 'BuildSid12345' }, { SAFERA_TOKEN: 'bbbb-uuuu-iiii-llll' }, { SAFERA_SID: 'x', SAFERA_TOKEN: 'not valid!' }]) {
+    const { driver, app } = await boot({ homeyOptions: { env: { ...WEBHOOKS_ONLY, ...half } }, pair: false });
+    const session = createSession();
+    await driver.onPair(session);
+    const before = await session.emit('get_setup');
+    assert.equal(before.problem, 'needs_connection', 'an incomplete or invalid built-in connection leaves the guide available');
+    assert.equal(before.connection.editable, true);
+    await session.emit('save_connection', { sid: 'HerOwnSid6789', token: 'aaaa-bbbb-cccc-dddd' });
+    const { url } = await session.emit('start_sign_in');
+    assert.ok(url.includes('sid=HerOwnSid6789&token=aaaa-bbbb-cccc-dddd&'), 'both values come from the guide');
+    assert.equal(app.isReady(), true);
+    await session.emit('disconnect');
+  }
+});
+
+test('guide: repair points to the guide when the connection is hers, and says so when it is missing', async () => {
+  const first = await boot({ homeyOptions: { env: WEBHOOKS_ONLY }, pair: false });
+  const s1 = createSession();
+  await first.driver.onPair(s1);
+  await s1.emit('save_connection', { sid: 'HerOwnSid6789', token: 'aaaa-bbbb-cccc-dddd' });
+  await s1.emit('disconnect');
+  const device = await first.addDevice(DEVICE_ID);
+  const repair = createSession();
+  await first.driver.onRepair(repair, device);
+  assert.equal((await repair.emit('get_overview')).connectionEditable, true);
+  assert.ok((await repair.emit('start_sign_in')).url.includes('sid=HerOwnSid6789&'));
+  await repair.emit('disconnect');
+
+  // Kodene er borte (for eksempel slettet). Da skal reparasjonen vise til veiledningen, ikke til utvikleren.
+  first.homey.settings.set('safera_token', '');
+  first.app.loadConfig();
+  const again = createSession();
+  await first.driver.onRepair(again, device);
+  await assert.rejects(() => again.emit('start_sign_in'), /follow the guide/);
+  await again.emit('disconnect');
+
+  const shipped = await boot();
+  const s3 = createSession();
+  await shipped.driver.onRepair(s3, shipped.device);
+  assert.equal((await s3.emit('get_overview')).connectionEditable, false);
+  await s3.emit('disconnect');
 });

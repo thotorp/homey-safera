@@ -4,7 +4,7 @@ const Homey = require('homey');
 const { EventRouter, SESSION_TTL_MS } = require('./lib/services/event-router');
 const { WebhookManager } = require('./lib/services/webhook-manager');
 const {
-  buildActivationLink, buildPartnerUrls, validCredential, MAX_DEVICES,
+  buildActivationLink, buildPartnerUrls, validCredential, looksLikeToken, MAX_DEVICES,
   PRIVACY_URL, TERMS_URL, SAFERA_CLOUD_URL, SAFERA_GUIDE_URL, CONNECTION_NAME,
 } = require('./lib/cloud/setup');
 const { validDeviceId } = require('./lib/cloud/push');
@@ -107,22 +107,31 @@ class SaferaApp extends Homey.App {
       local = {};
     }
     const env = this.homey.env || {};
+    const settings = {};
+    for (const key of CONFIG_KEYS) settings[key] = this.homey.settings.get(key.toLowerCase());
     const config = {};
     for (const key of CONFIG_KEYS) {
-      config[key] = pick(env[key]) || pick(this.homey.settings.get(key.toLowerCase())) || pick(local[key]);
+      config[key] = pick(env[key]) || pick(settings[key]) || pick(local[key]);
     }
+    // Safera-tilkoblingen er to verdier som hører sammen. De tas alltid fra SAMME kilde, ellers
+    // kunne en halv verdi fra bygget blande seg med det brukeren selv har lagt inn.
+    const partnerFrom = (source) => (validCredential(source.SAFERA_SID) && validCredential(source.SAFERA_TOKEN)
+      ? { sid: source.SAFERA_SID.trim(), token: source.SAFERA_TOKEN.trim() }
+      : null);
+    const builtIn = partnerFrom(env) || partnerFrom(local);
     const pair = (id, secret) => (config[id] && config[secret] ? { id: config[id], secret: config[secret] } : null);
     this.webhooks.configure({
       device: pair('WEBHOOK_DEVICE_ID', 'WEBHOOK_DEVICE_SECRET'),
       user: pair('WEBHOOK_USER_ID', 'WEBHOOK_USER_SECRET'),
     });
-    this.partner = validCredential(config.SAFERA_SID) && validCredential(config.SAFERA_TOKEN)
-      ? { sid: config.SAFERA_SID, token: config.SAFERA_TOKEN }
-      : null;
-    // Følger Safera-tilkoblingen med appen (env.json eller den lokale fila), er den felles for
-    // alle og kan ikke endres herfra. Ellers settes den opp av brukeren selv, i paringen.
-    const builtIn = (source) => Boolean(pick(source.SAFERA_SID) && pick(source.SAFERA_TOKEN));
-    this.partnerEditable = !builtIn(env) && !builtIn(local);
+    // Følger en gyldig Safera-tilkobling med appen (env.json eller den lokale fila), er den felles
+    // for alle og kan ikke endres herfra. Ellers settes den opp av brukeren selv, i paringen.
+    this.partner = builtIn || partnerFrom(settings);
+    this.partnerEditable = builtIn === null;
+    if (this.partner) {
+      config.SAFERA_SID = this.partner.sid;
+      config.SAFERA_TOKEN = this.partner.token;
+    }
     const missing = CONFIG_KEYS.filter((key) => !config[key]);
     if (missing.length > 0) this.error('Missing configuration:', missing.join(', '));
   }
@@ -171,6 +180,8 @@ class SaferaApp extends Homey.App {
     if (!this.partnerEditable || !this.webhooks.isConfigured()) throw new Error('not_configured');
     if (!validCredential(sid)) throw new Error('invalid_sid');
     if (!validCredential(token)) throw new Error('invalid_token');
+    // De to kodene ser ulike ut. Ligger token-formen i SID-feltet og ikke i token-feltet, er de byttet om.
+    if (looksLikeToken(sid) && !looksLikeToken(token)) throw new Error('codes_swapped');
     this.homey.settings.set('safera_sid', sid.trim());
     this.homey.settings.set('safera_token', token.trim());
     this.loadConfig();

@@ -270,10 +270,14 @@
       call('save_connection', { sid: byId('sf-sid').value, token: byId('sf-token').value }).then(function (setup) {
         Homey.hideLoadingOverlay();
         remember(setup);
-        // Kodene har gjort jobben sin og skal ikke bli stående i skjemaet.
+        // Kodene er lagret og skal ikke bli stående i skjemaet.
         byId('sf-sid').value = '';
         byId('sf-token').value = '';
-        if (setup.ready && !setup.problem) signIn(); else blocked(setup.problem);
+        if (!setup.ready || setup.problem) { blocked(setup.problem); return; }
+        // Tilbake til første skjerm før innloggingen åpnes. Skulle den ikke la seg starte, står
+        // hun da ved «Logg inn hos Safera» og ikke ved et tomt skjema som ser ulagret ut.
+        show('welcome');
+        signIn();
       }).catch(function (err) { Homey.hideLoadingOverlay(); Homey.alert(message(err)); });
     }
 

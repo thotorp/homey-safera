@@ -390,8 +390,8 @@ test('webhooks: stop unregisters everything and stays stopped', async () => {
   assert.equal(live.size, 0);
 });
 
-test('the per stove guard limit also covers bodies that arrive as JSON text', async () => {
-  const s = setup({ deviceLimit: 3, limiter: new RateLimiter({ limit: 1000 }) });
+test('bodies that arrive as JSON text count against their stove guard, not the shared budget', async () => {
+  const s = setup({ deviceLimit: 3, limiter: new RateLimiter({ limit: 5 }) });
   s.router.registerDevice(DEVICE_ID, s.handler);
   let accepted = 0;
   for (let i = 0; i < 50; i++) {
@@ -399,6 +399,12 @@ test('the per stove guard limit also covers bodies that arrive as JSON text', as
     const asText = i % 2 ? JSON.stringify(body) : { data: JSON.stringify(body.data) };
     if ((await s.router.handleMessage('device', dev(asText))).ok) accepted += 1;
   }
-  assert.equal(accepted, 3, 'the text forms are charged to the stove guard too');
+  assert.equal(accepted, 3);
   assert.equal(s.received.events.length, 3);
+  // Fellesbudsjettet (fem) er urørt: en innlogging slipper fortsatt gjennom.
+  const rid = s.router.openSession();
+  assert.equal((await s.router.handleMessage('user', dev(userBody([OTHER_ID], rid)))).ok, true);
+  // Tekst som ikke er JSON, eller er for stor, skader ikke og regnes mot fellesbudsjettet.
+  assert.equal((await s.router.handleMessage('device', dev('{not json'))).category, 'malformed');
+  assert.equal((await s.router.handleMessage('device', dev('x'.repeat(40000)))).category, 'too_large');
 });

@@ -7,8 +7,10 @@
     "unexpected": "Noe uventet gikk galt. Prøv igjen.",
     "not_confirmed": "Safera har ikke bekreftet at denne komfyrvakten er delt med denne Homeyen. Åpne Reparer og logg inn hos Safera på nytt.",
     "sign_in_failed": "Homey klarte ikke å begynne å lytte etter svaret fra Safera. Sjekk at Homey er på nett og prøv igjen.",
-    "invalid_sid": "Account SID ser ikke riktig ut. Kopier hele fra Dashboard-fanen i Safera Cloud, uten mellomrom.",
-    "invalid_token": "Auth Token ser ikke riktig ut. Trykk på øyet ved siden av den i Safera Cloud for å vise den, og kopier hele."
+    "invalid_sid": "ACCOUNT SID ser ikke riktig ut. Kopier hele koden fra Dashboard-fanen i Safera Cloud, uten mellomrom.",
+    "invalid_token": "AUTH TOKEN ser ikke riktig ut. Safera viser den som «xxx-xxx-xxx» til du trykker på øyet ved siden av. Trykk på øyet på Dashboard-fanen, og kopier så hele koden.",
+    "codes_swapped": "De to kodene ser ut til å stå i feil felt. ACCOUNT SID skal i det første feltet og AUTH TOKEN i det andre.",
+    "needs_connection": "Safera er ikke koblet til denne Homeyen ennå. Start «Legg til enhet» for Safera og følg veiledningen der. Du trenger ikke fullføre å legge til en enhet."
   },
   "common": {
     "copy": "Kopier",
@@ -39,18 +41,18 @@
     "open_again": "Åpne Safera igjen",
     "state_full": "Homey kan følge høyst __max__ komfyrvakter. Fjern én i Homey før du legger til en ny.",
     "guide_title": "Koble Safera til Homey",
-    "guide_intro": "Safera må få vite hvor meldingene skal sendes. Det setter du opp én gang i Safera Cloud. Det tar omtrent fem minutter: du kopierer fem adresser herfra til Safera, og to koder fra Safera tilbake hit.",
+    "guide_intro": "Safera må få vite hvor meldingene skal sendes. Det setter du opp én gang i Safera Cloud. Det tar omtrent fem minutter: du kopierer et navn og fem adresser herfra til Safera, og to koder fra Safera tilbake hit.",
     "guide_tip": "Tips: Dette er enklest på en datamaskin. Åpne my.homey.app i nettleseren og legg til enheten der. Da har du Homey i én fane og Safera i en annen, og kan kopiere mellom dem.",
     "guide_step1": "Åpne Safera Cloud og logg inn slik du pleier, med e-post, Google eller Facebook.",
     "open_safera": "Åpne Safera Cloud",
-    "guide_step2": "Bla helt nederst på siden og trykk «Advanced settings». Trykk deretter «Settings».",
+    "guide_step2": "Bla helt ned på siden og trykk «Advanced settings». Trykk deretter «Settings».",
     "guide_step3": "Finn overskriften «API» og trykk «Create new API connection». Når den spør etter et navn, skriver du:",
     "guide_step3_note": "Sier Safera at du må bekrefte e-postadressen din først, gjør det og kom tilbake hit. Står det «API connection settings» på knappen, finnes tilkoblingen fra før: trykk på den og fortsett.",
-    "guide_step4": "Åpne fanen «Settings» i API-tilkoblingen. Under «Messages» er det tre felt. Lim hver adresse inn i feltet med samme navn, og trykk «Save».",
-    "guide_step5": "Litt lenger ned, under «Privacy», limer du inn disse to lenkene og trykker «Save» der også.",
-    "guide_step6": "Åpne fanen «Dashboard» og slå på bryteren under «Service». Hopper den tilbake til av, er ett av de fem feltene i de forrige trinnene tomt.",
-    "guide_step7": "På samme fane, under «Project info», står to koder. Kopier «ACCOUNT SID» inn i det første feltet under. Trykk på øyet ved «AUTH TOKEN» for å vise den, og kopier den inn i det andre.",
-    "guide_codes_note": "De to kodene lagres på din Homey og brukes bare til å åpne Saferas innloggingsside for deg. De er ikke passordet ditt.",
+    "guide_step4": "Åpne fanen «Settings» i API-tilkoblingen. Under «Messages» er det tre felt. Lim hver av disse tre adressene inn i feltet med samme navn, og trykk «Save».",
+    "guide_step5": "Litt lenger ned, under «Privacy», limer du inn de to siste adressene og trykker «Save» der også.",
+    "guide_step6": "Åpne fanen «Dashboard» og slå på bryteren under «Service». Hopper den tilbake til av, mangler en av de fem adressene i trinn 4 og 5, eller den ble ikke lagret.",
+    "guide_step7": "Bli på fanen «Dashboard». Under «Project info» står to koder. Kopier «ACCOUNT SID» inn i det første feltet under. «AUTH TOKEN» vises som xxx-xxx-xxx: trykk på øyet ved siden av for å vise den ekte koden, og kopier den inn i det andre feltet.",
+    "guide_codes_note": "Bruk bare AUTH TOKEN fra Dashboard-fanen. Settings-fanen kan vise en annen som ikke virker. De to kodene lagres på din Homey og brukes bare til å åpne Saferas innloggingsside for deg. De er ikke passordet ditt.",
     "url_daylog": "Daylog",
     "url_event": "Event",
     "url_user": "User info",
@@ -104,7 +106,8 @@
     "listening_not_confirmed": "Nei, delingen er ikke bekreftet",
     "forget": "Glem husket status",
     "forget_confirm": "Sette alarm, matlaging, feil, vannlekkasje og batteristatus i Homey til ukjent? Bruk dette hvis Homey viser noe som ikke lenger stemmer. Ingenting sendes til komfyrvakten, og målinger og historikk beholdes.",
-    "forget_done": "Statusen er nå ukjent til Safera melder noe nytt."
+    "forget_done": "Statusen er nå ukjent til Safera melder noe nytt.",
+    "share_error_hint": "Står det «ERROR Authorization» på Saferas side, er en av de to kodene fra oppsettet feil. Start «Legg til enhet» for Safera og velg «Sett opp Safera-tilkoblingen på nytt». Du trenger ikke fullføre å legge til en enhet."
   },
   "category": {
     "not_configured": "Appen er ikke satt opp",

@@ -52,7 +52,7 @@ Homey Pro with firmware 12.0.0 or newer. Homey Cloud is not supported. One Homey
 
 You need a Safera Cloud account with the stove guard already added to it.
 
-**The first time**, the app may ask you to connect Safera to Homey before you can sign in. It then shows a guide with seven short steps: you create an "API connection" in Safera Cloud, copy five addresses from Homey to Safera with the Copy buttons, and copy two codes from Safera back to Homey. It takes about five minutes and is done once per Homey. It is easiest on a computer: open <https://my.homey.app> and add the device there, with Safera Cloud in another tab. If the app was built with a shared connection, this step does not appear.
+**The first time**, the app may ask you to connect Safera to Homey before you can sign in. It then shows a guide with seven short steps: you create an "API connection" in Safera Cloud, copy five addresses from Homey to Safera with the Copy buttons, and copy two codes from Safera back to Homey. It takes about five minutes and is done once per Homey. One thing to watch for: Safera shows the AUTH TOKEN as xxx-xxx-xxx until you press the eye next to it, and only the one on the Dashboard tab works. It is easiest on a computer: open <https://my.homey.app> and add the device there, with Safera Cloud in another tab. If the app was built with a shared connection, this step does not appear.
 
 After that:
 

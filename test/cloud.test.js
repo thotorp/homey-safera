@@ -96,19 +96,39 @@ test('events: fire extinguishing and unknown codes never change alarm state', ()
 test('events: a single event is read as the delivery that looks on time', () => {
   const received = 1_800_000_000_000;
   const sec = received / 1000;
+  const at = received - 2000;
   // Lokal tid i tidsstempelet (+2 t), levert i løpet av sekunder.
-  assert.deepEqual(resolveEventTime(sec - 2 + 7200, 7200, received), { observedAt: received - 2000, basis: 'local', evidence: 'local' });
+  assert.deepEqual(resolveEventTime(sec - 2 + 7200, 7200, received), { observedAt: at, oldest: at, basis: 'local', evidence: 'local' });
   // UTC i tidsstempelet, levert i løpet av sekunder.
-  assert.deepEqual(resolveEventTime(sec - 2, 7200, received), { observedAt: received - 2000, basis: 'utc', evidence: 'utc' });
-  assert.deepEqual(resolveEventTime(sec - 2, -18000, received), { observedAt: received - 2000, basis: 'utc', evidence: 'utc' });
+  assert.deepEqual(resolveEventTime(sec - 2, 7200, received), { observedAt: at, oldest: at, basis: 'utc', evidence: 'utc' });
+  assert.deepEqual(resolveEventTime(sec - 2, -18000, received), { observedAt: at, oldest: at, basis: 'utc', evidence: 'utc' });
   // Uten tidssone er det ingenting å avgjøre.
-  assert.deepEqual(resolveEventTime(sec - 5, 0, received), { observedAt: received - 5000, basis: 'utc', evidence: null });
-  // Levert sent: ingen av tolkningene er i tide, så hendelsen er ikke et bevis for noe.
-  const late = resolveEventTime(sec - 40 * 60, 7200, received);
-  assert.equal(late.evidence, null);
-  assert.equal(late.basis, 'utc', 'without evidence the reading closest to receipt is used');
+  assert.deepEqual(resolveEventTime(sec - 5, 0, received), { observedAt: received - 5000, oldest: received - 5000, basis: 'utc', evidence: null });
   // En tolkning som havner langt inn i framtiden, velges aldri når den andre er mulig.
   assert.equal(resolveEventTime(sec + 3600, 7200, received).basis, 'local');
+});
+
+test('events: a late event from an undecided device is a guess, and says so', () => {
+  const received = 1_800_000_000_000;
+  const sec = received / 1000;
+  // Levert 40 minutter sent hvis UTC, 2 t 40 min sent hvis lokal tid. Ingen vet hvilken.
+  const late = resolveEventTime(sec - 40 * 60, 7200, received);
+  assert.equal(late.evidence, null, 'a late event is not evidence for anything');
+  assert.equal(late.basis, 'utc', 'the reading closest to receipt is used for display');
+  assert.equal(late.observedAt, received - 40 * 60 * 1000);
+  assert.equal(late.oldest, received - (40 * 60 + 7200) * 1000, 'but it may be as old as the other reading says');
+  // Er enheten avgjort, er det ikke lenger en gjetning.
+  const decided = resolveEventTime(sec - 40 * 60, 7200, received, 'utc');
+  assert.equal(decided.oldest, decided.observedAt);
+});
+
+test('events: a decided reading that would lie in the future is not used', () => {
+  const received = 1_800_000_000_000;
+  const sec = received / 1000;
+  // Enheten er avgjort som lokal tid (-5 t), men denne hendelsen ville da ligget fem timer fram.
+  const r = resolveEventTime(sec - 3, -18000, received, 'local');
+  assert.equal(r.basis, 'utc');
+  assert.equal(r.observedAt, received - 3000);
 });
 
 test('events: once the device is decided, every event is read the same way', () => {
@@ -249,6 +269,12 @@ test('setup: activation link carries the shared connection and a one-time code',
   assert.throws(() => setup.buildActivationLink({ sid: 'a b', token: '1111-2222', rid: RID }), /invalid_sid/);
   assert.throws(() => setup.buildActivationLink({ sid: 'abcdef', token: 'x&redirect=evil', rid: RID }), /invalid_token/);
   assert.throws(() => setup.buildActivationLink({ sid: 'abcdef', rid: RID }), /invalid_token/);
+  // Safera viser tokenet slik til man trykker på øyet. Det er ikke en kode.
+  assert.equal(setup.validCredential('xxx-xxx-xxx-xxx-xxx-xxx'), false);
+  assert.equal(setup.validCredential(' XXX-xxx '), false);
+  assert.equal(setup.validCredential('3f2b8c1e-9a4d-4e7b-8f1a-2c3d4e5f6a7b'), true);
+  assert.equal(setup.looksLikeToken('3f2b8c1e-9a4d-4e7b-8f1a-2c3d4e5f6a7b'), true);
+  assert.equal(setup.looksLikeToken('Zk3LmN8pQr5StUv2WxYz'), false);
   assert.throws(() => setup.buildActivationLink({ sid: 'abcdef', token: '1111-2222', rid: 'x&redirect=evil' }), /invalid_rid/);
 });
 

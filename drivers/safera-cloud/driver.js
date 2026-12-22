@@ -54,7 +54,10 @@ class SaferaDriver extends Homey.Driver {
           result = await app.startActivation();
         } catch (err) {
           // Samme feil, men teksten kan ikke vise til Reparer: under paring finnes det ingen enhet ennå.
-          throw this.userError(err.message === 'webhook_failed' ? 'sign_in_failed' : err.message);
+          if (err.message === 'webhook_failed') throw this.userError('sign_in_failed');
+          // Mangler bare Safera-tilkoblingen, er det veiledningen som hjelper, ikke utvikleren.
+          if (err.message === 'not_configured' && app.getProblem() === 'needs_connection') throw this.userError('needs_connection');
+          throw this.userError(err.message);
         }
         rid = result.rid;
         return { url: result.url };
@@ -161,6 +164,8 @@ class SaferaDriver extends Homey.Driver {
         quality: dataQuality(state, now),
         lastRejectedCategory: stats.lastRejectedCategory,
         lastRejectedAt: stats.lastRejectedAt,
+        // Er Safera-tilkoblingen satt opp av brukeren selv, kan en feil kode rettes fra paringen.
+        connectionEditable: app.getConnectionSetup().editable,
         now,
       };
     });

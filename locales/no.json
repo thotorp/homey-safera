@@ -4,7 +4,9 @@
     "not_configured": "Denne versjonen av appen er ikke ferdig satt opp, så ingenting fra Safera kan mottas. Oppdater appen, eller kontakt utvikleren hvis det fortsetter.",
     "webhook_failed": "Homey klarte ikke å begynne å lytte etter meldinger fra Safera. Sjekk at Homey er på nett, og åpne Reparer for å prøve igjen.",
     "no_devices_found": "Safera delte ingen ny komfyrvakt med Homey. Gå tilbake, logg inn hos Safera, huk av komfyrvakten og trykk Connect.",
-    "unexpected": "Noe uventet gikk galt. Prøv igjen."
+    "unexpected": "Noe uventet gikk galt. Prøv igjen.",
+    "not_confirmed": "Safera har ikke bekreftet at denne komfyrvakten er delt med denne Homeyen. Åpne Reparer og logg inn hos Safera på nytt.",
+    "sign_in_failed": "Homey klarte ikke å begynne å lytte etter svaret fra Safera. Sjekk at Homey er på nett og prøv igjen."
   },
   "common": {
     "copy": "Kopier",
@@ -33,7 +35,7 @@
     "state_all_paired": "Komfyrvaktene du delte, er allerede lagt til i Homey.",
     "state_expired": "Dette tok mer enn en halvtime, så innloggingen er utløpt. Start på nytt.",
     "open_again": "Åpne Safera igjen",
-    "continue_anyway": "Jeg har trykket Connect"
+    "state_full": "Homey kan følge høyst __max__ komfyrvakter. Fjern én i Homey før du legger til en ny."
   },
   "repair": {
     "title": "Safera-tilkobling",
@@ -72,6 +74,41 @@
     "share_intro": "Bruk dette hvis komfyrvakten ikke lenger er delt med Homey. Enheten i Homey forblir den samme, med Flows og historikk.",
     "share_ok": "Safera bekrefter at denne komfyrvakten er delt med Homey.",
     "share_wrong": "Safera bekreftet delingen, men ikke for denne komfyrvakten. Åpne Safera igjen og huk av den riktige. Ingenting ble endret i Homey.",
-    "diagnostics_intro": "Denne oppsummeringen inneholder ingen fulle serienumre og ingen målinger. Du kan lime den inn i en supporthenvendelse."
+    "diagnostics_intro": "Denne oppsummeringen inneholder ingen målinger og bare de to siste tegnene i serienummeret. Du kan lime den inn i en supporthenvendelse.",
+    "listening_not_confirmed": "Nei, delingen er ikke bekreftet",
+    "forget": "Glem husket status",
+    "forget_confirm": "Sette alarm, matlaging, feil og batteristatus i Homey til ukjent? Bruk dette hvis Homey viser noe som ikke lenger stemmer. Ingenting sendes til komfyrvakten, og målinger og historikk beholdes.",
+    "forget_done": "Statusen er nå ukjent til Safera melder noe nytt."
+  },
+  "category": {
+    "not_configured": "Appen er ikke satt opp",
+    "unauthorized": "Ikke fra en pågående innlogging",
+    "rate_limited": "For mange meldinger",
+    "too_large": "For stor melding",
+    "malformed": "Uleselig melding",
+    "unsupported": "Format som ikke støttes",
+    "unknown_device": "For en komfyrvakt som ikke er lagt til her",
+    "implausible_time": "Umulig tidsstempel"
+  },
+  "event": {
+    "stove_alarm": "Komfyralarm",
+    "stove_alarm_pcu_disconnected": "Komfyralarm, strømmen kuttet",
+    "stove_alarm_cleared": "Komfyralarm kvittert",
+    "cooking_start": "Matlaging startet",
+    "cooking_stop": "Matlaging avsluttet",
+    "battery_low": "Svakt batteri",
+    "critical_error": "Enhetsfeil",
+    "critical_error_pcu_shutdown": "Enhetsfeil, strømmen kuttet",
+    "critical_error_cleared": "Enhetsfeil rettet",
+    "water_leakage_alarm": "Vannlekkasje",
+    "water_leakage_alarm_cleared": "Vannlekkasje kvittert",
+    "connection_test": "Forbindelsestest",
+    "connection_test_manual": "Forbindelsestest fra appen",
+    "device_reboot": "Komfyrvakten startet på nytt",
+    "ok_button_press": "OK-knappen trykket",
+    "stove_not_used": "Komfyren ikke brukt",
+    "stove_usage_strange": "Uvanlig bruk av komfyren",
+    "total_reset_done": "Komfyrvakten tilbakestilt",
+    "other": "Hendelse __code__"
   }
 }

@@ -1,13 +1,20 @@
 'use strict';
 
 const Homey = require('homey');
-const { EventRouter } = require('./lib/services/event-router');
+const { EventRouter, SESSION_TTL_MS } = require('./lib/services/event-router');
 const { WebhookManager } = require('./lib/services/webhook-manager');
-const { buildActivationLink, validCredential } = require('./lib/cloud/setup');
+const { buildActivationLink, validCredential, MAX_DEVICES } = require('./lib/cloud/setup');
+const { validDeviceId } = require('./lib/cloud/push');
 const { resolveAlarm, resolveCooking, resolveBattery } = require('./lib/normalized/capabilities');
 const { isFresherThan, MINUTE, HOUR } = require('./lib/normalized/freshness');
 
 const SETTING_DEDUPE = 'dedupe';
+const SETTING_CONFIRMED = 'confirmed';
+// En bekreftet deling som aldri ble til en enhet i Homey, ryddes bort etter så lang tid.
+const UNPAIRED_CONFIRMATION_TTL_MS = 60 * 60 * 1000;
+// En registrering som feiler, prøves igjen med økende ventetid.
+const RETRY_FIRST_MS = 30 * 1000;
+const RETRY_MAX_MS = 15 * 60 * 1000;
 const DEDUPE_SAVE_DELAY_MS = 5000;
 // Ved oppstart melder alle enhetene seg nesten samtidig. Vi venter et øyeblikk og registrerer én gang.
 const SYNC_DELAY_MS = 500;
@@ -31,7 +38,18 @@ class SaferaApp extends Homey.App {
       dedupeEntries: this.homey.settings.get(SETTING_DEDUPE) || [],
       onDedupeChanged: () => this.scheduleDedupeSave(),
       onSessionsChanged: () => this.scheduleSync(),
+      onShareConfirmed: (ids) => this.confirmShare(ids),
+      isAllowed: (deviceId) => this.isConfirmed(deviceId),
     });
+
+    // Serienumrene Safera har bekreftet delt med akkurat denne Homeyen, med tidspunkt.
+    // Bare disse lytter vi etter. Et serienummer som bare er tastet inn eller gjettet, kommer aldri hit.
+    const savedConfirmed = this.homey.settings.get(SETTING_CONFIRMED);
+    this.confirmed = new Map(
+      savedConfirmed && typeof savedConfirmed === 'object'
+        ? Object.entries(savedConfirmed).filter(([id, at]) => validDeviceId(id) && typeof at === 'number').slice(0, MAX_DEVICES)
+        : [],
+    );
 
     this.webhooks = new WebhookManager({
       createWebhook: (id, secret, data) => this.homey.cloud.createWebhook(id, secret, data),
@@ -42,6 +60,9 @@ class SaferaApp extends Homey.App {
     });
 
     this.syncPending = false;
+    this.syncGeneration = 0;
+    this.retryCount = 0;
+    this.timers = new Set();
     this.loadConfig();
     this.registerFlowCards();
     await this.syncWebhooks();
@@ -52,6 +73,8 @@ class SaferaApp extends Homey.App {
       this.homey.clearTimeout(this.syncTimer);
       this.syncTimer = null;
     }
+    for (const timer of this.timers) this.homey.clearTimeout(timer);
+    this.timers.clear();
     if (this.dedupeTimer) {
       this.homey.clearTimeout(this.dedupeTimer);
       this.dedupeTimer = null;
@@ -113,20 +136,96 @@ class SaferaApp extends Homey.App {
     }, SYNC_DELAY_MS);
   }
 
+  /** Kjører `fn` én gang etter `delay`, og sørger for at tidsuret ryddes når appen stopper. */
+  later(delay, fn) {
+    const timer = this.homey.setTimeout(() => {
+      this.timers.delete(timer);
+      fn();
+    }, delay);
+    this.timers.add(timer);
+    return timer;
+  }
+
   /** Registrerer nøyaktig de serienumrene og engangskodene vi skal motta for akkurat nå. */
   async syncWebhooks() {
     this.syncPending = true;
+    this.syncGeneration += 1;
+    const generation = this.syncGeneration;
     if (this.syncTimer) {
       this.homey.clearTimeout(this.syncTimer);
       this.syncTimer = null;
     }
-    this.webhooks.setKeys('device', this.router.pairedIds());
+    this.pruneConfirmed();
+    this.webhooks.setKeys('device', this.router.pairedIds().filter((id) => this.isConfirmed(id)));
     this.webhooks.setKeys('user', this.router.activeRids());
     await this.webhooks.sync();
-    // En ny endring kan ha kommet mens vi ventet. Da er vi ikke ferdige ennå.
-    if (this.syncTimer) return;
+    // En nyere synkronisering er startet eller venter. Da er det den som avgjør når vi er ferdige.
+    if (generation !== this.syncGeneration || this.syncTimer) return;
     this.syncPending = false;
+    this.scheduleRetryIfNeeded();
     await this.updateDevices();
+  }
+
+  /**
+   * Homeys webhook-tjeneste kan være utilgjengelig et øyeblikk, for eksempel rett etter omstart.
+   * Uten nye forsøk ville komfyrvakten stått uten varsling til noen åpnet Reparer.
+   */
+  scheduleRetryIfNeeded() {
+    if (this.webhooks.getStatus().problem !== 'registration_failed') {
+      this.retryCount = 0;
+      return;
+    }
+    if (this.retryTimer) return;
+    const delay = Math.min(RETRY_FIRST_MS * (2 ** this.retryCount), RETRY_MAX_MS);
+    this.retryCount += 1;
+    this.retryTimer = this.later(delay, () => {
+      this.retryTimer = null;
+      this.syncWebhooks().catch((err) => this.error('Webhook retry failed:', err.message));
+    });
+  }
+
+  // ------------------------------------------------------------- bekreftede delinger
+
+  isConfirmed(deviceId) {
+    return this.confirmed.has(deviceId);
+  }
+
+  /** Safera har bekreftet at disse serienumrene er delt, i en innlogging startet fra denne Homeyen. */
+  confirmShare(ids) {
+    const now = Date.now();
+    let changed = false;
+    for (const id of ids) {
+      if (!validDeviceId(id)) continue;
+      if (!this.confirmed.has(id) && this.confirmed.size >= MAX_DEVICES) continue;
+      this.confirmed.set(id, now);
+      changed = true;
+    }
+    if (!changed) return;
+    this.saveConfirmed();
+    this.scheduleSync();
+  }
+
+  /** Enheten er slettet i Homey. Da skal vi heller ikke lytte etter den lenger. */
+  forgetDevice(deviceId) {
+    if (this.confirmed.delete(deviceId)) this.saveConfirmed();
+    this.scheduleSync();
+  }
+
+  pruneConfirmed() {
+    const now = Date.now();
+    const paired = new Set(this.router.pairedIds());
+    let changed = false;
+    for (const [id, at] of this.confirmed) {
+      if (!paired.has(id) && now - at > UNPAIRED_CONFIRMATION_TTL_MS) {
+        this.confirmed.delete(id);
+        changed = true;
+      }
+    }
+    if (changed) this.saveConfirmed();
+  }
+
+  saveConfirmed() {
+    this.homey.settings.set(SETTING_CONFIRMED, Object.fromEntries(this.confirmed));
   }
 
   async updateDevices() {
@@ -142,10 +241,11 @@ class SaferaApp extends Homey.App {
   }
 
   /**
-   * @returns {'listening'|'pending'|'not_configured'|'registration_failed'}
+   * @returns {'listening'|'pending'|'not_configured'|'not_confirmed'|'registration_failed'}
    */
   listeningState(deviceId) {
     if (!this.webhooks.isConfigured()) return 'not_configured';
+    if (!this.isConfirmed(deviceId)) return 'not_confirmed';
     if (this.webhooks.isRegisteredFor('device', deviceId)) return 'listening';
     if (this.syncPending) return 'pending';
     return 'registration_failed';
@@ -179,6 +279,8 @@ class SaferaApp extends Homey.App {
     try {
       await this.syncWebhooks();
       if (!this.webhooks.isRegisteredFor('user', rid)) throw new Error('webhook_failed');
+      // Koden lever i en halvtime. Etterpå skal Homey heller ikke lytte etter den.
+      this.later(SESSION_TTL_MS + 1000, () => this.router.pruneSessions(Date.now()));
       return { rid, url: buildActivationLink({ sid: this.partner.sid, token: this.partner.token, rid }) };
     } catch (err) {
       this.router.closeSession(rid);

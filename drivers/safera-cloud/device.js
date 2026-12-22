@@ -1,7 +1,7 @@
 'use strict';
 
 const Homey = require('homey');
-const { reviveState, applyEvent, applyDaylog } = require('../../lib/normalized/reducer');
+const { reviveState, applyEvent, applyDaylog, forgetAspects } = require('../../lib/normalized/reducer');
 const { selectCapabilities, toCapabilityValues, ALL_CAPABILITIES } = require('../../lib/normalized/capabilities');
 const { QUALITY, ageMinutes } = require('../../lib/normalized/freshness');
 
@@ -14,6 +14,9 @@ class SaferaDevice extends Homey.Device {
     this.deviceId = this.getData().id;
     this.state = reviveState(this.getStoreValue(STORE_STATE));
     this.lastQuality = this.getStoreValue(STORE_QUALITY) || null;
+    // Alt som endrer tilstanden går i kø, én om gangen. To meldinger tett på hverandre
+    // ville ellers flette seg i hverandre og la den eldste skrive over den nyeste.
+    this.work = Promise.resolve();
 
     // Denne appen er skrivebeskyttet. Ingen kapabilitet får en lytter, og skulle en gammel
     // versjon ha etterlatt noe annet enn det vi kjenner, fjernes det her.
@@ -27,12 +30,19 @@ class SaferaDevice extends Homey.Device {
     this.homey.app.router.registerDevice(this.deviceId, this);
     // Homey må be webhook-tjenesten om meldinger for akkurat dette serienummeret.
     this.homey.app.scheduleSync();
-    await this.refresh({ startup: true });
+    await this.enqueue(() => this.refresh({ startup: true }));
 
     // Tiden går også når ingenting kommer inn: ferske data blir forsinket, og til slutt gamle.
     this.refreshTimer = this.homey.setInterval(() => {
-      this.refresh().catch((err) => this.error('Refresh failed:', err.message));
+      this.enqueue(() => this.refresh());
     }, REFRESH_INTERVAL_MS);
+  }
+
+  /** Legger arbeid i enhetens kø. En feil i ett steg stopper ikke de neste. */
+  enqueue(task) {
+    const run = this.work.then(task);
+    this.work = run.catch((err) => this.error('Device task failed:', err.message));
+    return run;
   }
 
   async onUninit() {
@@ -41,6 +51,8 @@ class SaferaDevice extends Homey.Device {
 
   async onDeleted() {
     this.stop();
+    // Slettet for godt: Homey skal ikke lenger be om meldinger for dette serienummeret.
+    if (this.homey.app.forgetDevice) this.homey.app.forgetDevice(this.deviceId);
   }
 
   stop() {
@@ -58,35 +70,33 @@ class SaferaDevice extends Homey.Device {
 
   // ------------------------------------------------------------- fra ruteren
 
-  async onSaferaEvent(event) {
-    const result = applyEvent(this.state, event);
-    await this.commit(result);
+  onSaferaEvent(event) {
+    return this.enqueue(() => this.commit(applyEvent(this.state, event)));
   }
 
-  async onSaferaDaylog(message) {
-    const result = applyDaylog(this.state, message);
-    await this.commit(result);
-    if (result.newer) await this.ensureCapabilities();
-    await this.refresh();
+  onSaferaDaylog(message) {
+    return this.enqueue(() => this.commit(applyDaylog(this.state, message)));
   }
 
-  async onSaferaDeviceInfo() {
-    // Navnet i Homey er brukerens eget. Vi endrer det ikke etter paringen.
+  /**
+   * Fra reparasjon: glem det appen tror om alarm, matlaging, feil og batteri. Alt blir «ukjent»
+   * til Safera melder noe nytt. Målinger og historikk røres ikke, og komfyrvakten får ingen beskjed.
+   */
+  forgetState() {
+    return this.enqueue(() => this.commit({ state: forgetAspects(this.state, Date.now()), effects: [] }));
   }
 
   async commit({ state, effects }) {
     this.state = state;
     await this.setStoreValue(STORE_STATE, state).catch((err) => this.error('Could not store state:', err.message));
+    // Nye kapabiliteter må finnes før verdiene skrives, ellers vises første verdi aldri.
+    await this.ensureCapabilities();
     await this.refresh();
     for (const effect of effects) this.fire(effect.trigger, effect.tokens);
   }
 
   fire(triggerId, tokens = {}) {
-    const clean = {};
-    for (const [key, value] of Object.entries(tokens)) {
-      if (value !== null && value !== undefined) clean[key] = value;
-    }
-    this.driver.triggerCard(triggerId, this, clean);
+    this.driver.triggerCard(triggerId, this, tokens);
   }
 
   // ------------------------------------------------------------- til Homey
@@ -122,9 +132,12 @@ class SaferaDevice extends Homey.Device {
       // Ved oppstart sammenligner vi med det som var lagret. Første gang noensinne utløses ingenting.
       if (previous !== null || !startup) {
         const latest = this.state.daylog && this.state.daylog.latest;
-        const tokens = { age: latest ? ageMinutes(latest.observedAt, now) : null };
-        if (quality === QUALITY.STALE) this.fire('data_became_stale', tokens);
-        else if (previous === QUALITY.STALE) this.fire('data_recovered', tokens);
+        const age = latest ? ageMinutes(latest.observedAt, now) : null;
+        // Kortene lover en alder. Uten en måling finnes det ingen, og da er det heller ingenting å melde.
+        if (age !== null) {
+          if (quality === QUALITY.STALE) this.fire('data_became_stale', { age });
+          else if (previous === QUALITY.STALE) this.fire('data_recovered', { age });
+        }
       }
     }
   }
@@ -140,8 +153,8 @@ class SaferaDevice extends Homey.Device {
     if (listening === 'listening') {
       if (!this.getAvailable()) await this.setAvailable().catch(() => {});
     } else {
-      const key = listening === 'not_configured' ? 'errors.not_configured' : 'errors.webhook_failed';
-      await this.setUnavailable(this.homey.__(key)).catch(() => {});
+      const keys = { not_configured: 'errors.not_configured', not_confirmed: 'errors.not_confirmed' };
+      await this.setUnavailable(this.homey.__(keys[listening] || 'errors.webhook_failed')).catch(() => {});
     }
   }
 }

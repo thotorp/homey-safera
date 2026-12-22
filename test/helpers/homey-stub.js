@@ -66,6 +66,7 @@ function translate(locale) {
 /** En falsk `this.homey` med akkurat det appen bruker. */
 function createHomey({ env = {}, settings = {}, webhookFails = false } = {}) {
   const locale = require(path.join(__dirname, '..', '..', 'locales', 'en.json'));
+  const manifest = require(path.join(__dirname, '..', '..', 'app.json'));
   const cards = new Map();
   const card = (id) => {
     if (!cards.has(id)) {
@@ -73,7 +74,15 @@ function createHomey({ env = {}, settings = {}, webhookFails = false } = {}) {
         id,
         fired: [],
         listener: null,
-        async trigger(device, tokens) { this.fired.push({ device, tokens }); },
+        async trigger(device, tokens) {
+          // Ekte Homey avviser en utløsning som mangler et token kortet har lovet, eller har feil type.
+          const declared = (manifest.flow.triggers.find((entry) => entry.id === id) || { tokens: [] }).tokens || [];
+          for (const token of declared) {
+            const value = tokens ? tokens[token.name] : undefined;
+            if (typeof value !== token.type) throw new Error('Invalid value for token ' + token.name + ': expected ' + token.type);
+          }
+          this.fired.push({ device, tokens });
+        },
         registerRunListener(fn) { this.listener = fn; },
       });
     }
@@ -81,7 +90,7 @@ function createHomey({ env = {}, settings = {}, webhookFails = false } = {}) {
   };
   const homey = {
     env,
-    manifest: require(path.join(__dirname, '..', '..', 'app.json')),
+    manifest,
     cards,
     timers: { intervals: new Set(), timeouts: new Set() },
     webhooks: [],
@@ -92,8 +101,13 @@ function createHomey({ env = {}, settings = {}, webhookFails = false } = {}) {
     },
     cloud: {
       async getHomeyId() { return 'homey-test-id'; },
+      // Antall kommende registreringer som skal feile. Infinity betyr at tjenesten er nede.
+      failures: webhookFails ? Infinity : 0,
       async createWebhook(id, secret, data) {
-        if (webhookFails) throw new Error('offline');
+        if (this.failures > 0) {
+          this.failures -= 1;
+          throw new Error('offline');
+        }
         if (homey.webhooks.some((w) => w.id === id && !w.unregistered)) throw new Error('webhook already registered');
         const webhook = {
           id, secret, data: JSON.parse(JSON.stringify(data)), handlers: {}, unregistered: false,
@@ -121,7 +135,7 @@ function createHomey({ env = {}, settings = {}, webhookFails = false } = {}) {
     __: translate(locale),
     setInterval(fn) { const handle = { fn }; homey.timers.intervals.add(handle); return handle; },
     clearInterval(handle) { homey.timers.intervals.delete(handle); },
-    setTimeout(fn) { const handle = { fn }; homey.timers.timeouts.add(handle); return handle; },
+    setTimeout(fn, delay = 0) { const handle = { fn, delay }; homey.timers.timeouts.add(handle); return handle; },
     clearTimeout(handle) { homey.timers.timeouts.delete(handle); },
   };
   return homey;
@@ -131,6 +145,9 @@ function createHomey({ env = {}, settings = {}, webhookFails = false } = {}) {
 async function flush(homey) {
   for (let round = 0; round < 6; round++) {
     for (const handle of Array.from(homey.timers.timeouts)) {
+      // Bare korte tidsur kjøres: samling av registreringer og lagring. Utløp og nye forsøk
+      // ligger langt fram i tid og styres uttrykkelig av testene som handler om dem.
+      if (handle.delay > 10000) continue;
       homey.timers.timeouts.delete(handle);
       handle.fn();
     }

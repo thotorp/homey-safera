@@ -13,6 +13,6 @@ labels: bug
 **App version:**
 
 **Diagnostics**
-Open the device, Settings, Repair, Diagnostics, and paste the text here. It contains no keys or full serial numbers.
+Open the device, Settings, Repair, Diagnostics, and paste the text here. It contains no measurements and only the last two characters of the serial number.
 
-Never paste the three webhook addresses, your Account SID or your Auth Token.
+Never post the full serial number of your stove guard. It is the only thing that identifies its messages.

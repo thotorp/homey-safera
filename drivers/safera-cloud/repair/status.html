@@ -11,6 +11,9 @@
   .sr-status.sr-bad { background: rgba(218, 54, 51, 0.16); }
   .sr-gap { height: 8px; }
   .sr-pre { width: 100%; box-sizing: border-box; height: 240px; font-family: monospace; font-size: 11px; }
+  /* Homeys knappeklasser setter selv display, så hidden-attributtet alene skjuler dem ikke sikkert. */
+  #sr-root [hidden] { display: none !important; }
+  .sr-wide { width: 100%; }
 </style>
 
 <div id="sr-root">
@@ -31,9 +34,11 @@
     <div class="sr-gap"></div>
     <button class="homey-button-primary-full" data-open="test" data-i18n="repair.test"></button>
     <div class="sr-gap"></div>
-    <button class="homey-button-secondary-full" data-open="share" data-i18n="repair.share"></button>
+    <button class="homey-button-secondary-shadow sr-wide" data-open="share" data-i18n="repair.share"></button>
     <div class="sr-gap"></div>
-    <button class="homey-button-secondary-full" data-open="diagnostics" data-i18n="repair.diagnostics"></button>
+    <button class="homey-button-secondary-shadow sr-wide" data-open="diagnostics" data-i18n="repair.diagnostics"></button>
+    <div class="sr-gap"></div>
+    <button class="homey-button-secondary-shadow sr-wide" id="sr-forget" data-i18n="repair.forget"></button>
     <div class="sr-gap"></div>
     <button class="homey-button-transparent" id="sr-close" data-i18n="common.close"></button>
   </section>
@@ -42,7 +47,7 @@
     <h1 class="homey-title" data-i18n="repair.test_title"></h1>
     <p class="sr-text" data-i18n="repair.test_how"></p>
     <div class="sr-status" id="sr-test-status"></div>
-    <button class="homey-button-secondary-full" id="sr-test-again" data-i18n="common.try_again" hidden></button>
+    <button class="homey-button-secondary-shadow sr-wide" id="sr-test-again" data-i18n="common.try_again" hidden></button>
     <div class="sr-gap"></div>
     <button class="homey-button-transparent" data-open="overview" data-i18n="common.back"></button>
   </section>
@@ -92,6 +97,15 @@
     }
 
     function message(err) { return (err && err.message) || String(err || tr('errors.unexpected')); }
+
+    // Slår opp en oversettelse som kanskje ikke finnes. Homey gir nøkkelen tilbake når den mangler.
+    function lookup(key, fallback) {
+      var value = Homey.__(key);
+      return value && value !== key ? value : fallback;
+    }
+    function eventName(name, code) { return lookup('event.' + name, tr('event.other', { code: code })); }
+    function categoryName(category) { return lookup('category.' + category, category); }
+
     function when(time) { return time ? new Date(time).toLocaleString() : tr('common.never'); }
     function text(id, value) { document.getElementById(id).textContent = value; }
 
@@ -120,10 +134,10 @@
         text('sr-device', o.name + ' (' + o.id + ')');
         text('sr-listening', tr('repair.listening_' + o.listening));
         text('sr-received', when(o.lastReceivedAt));
-        text('sr-event', o.lastEventAt ? o.lastEventName + ', ' + when(o.lastEventAt) : tr('common.never'));
+        text('sr-event', o.lastEventAt ? eventName(o.lastEventName, o.lastEventCode) + ', ' + when(o.lastEventAt) : tr('common.never'));
         text('sr-sample', when(o.lastSampleAt));
         text('sr-quality', tr('repair.quality_' + o.quality));
-        text('sr-problem', o.lastRejectedAt ? o.lastRejectedCategory + ', ' + when(o.lastRejectedAt) : tr('repair.none'));
+        text('sr-problem', o.lastRejectedAt ? categoryName(o.lastRejectedCategory) + ', ' + when(o.lastRejectedAt) : tr('repair.none'));
         document.getElementById('sr-retry').hidden = o.listening === 'listening' || o.listening === 'pending';
       }).catch(function (err) { Homey.alert(message(err)); });
     }
@@ -215,6 +229,15 @@
     document.getElementById('sr-test-again').addEventListener('click', function () { stopTimer(); startTest(); });
     document.getElementById('sr-copy').addEventListener('click', copyDiagnostics);
     document.getElementById('sr-signin').addEventListener('click', signIn);
+    document.getElementById('sr-forget').addEventListener('click', function () {
+      Homey.confirm(tr('repair.forget_confirm'), 'warning', function (err, yes) {
+        if (err || !yes) return;
+        call('forget_state').then(function () {
+          Homey.alert(tr('repair.forget_done'));
+          loadOverview();
+        }).catch(function (e) { Homey.alert(message(e)); });
+      });
+    });
 
     document.getElementById('sr-retry').addEventListener('click', function () {
       Homey.showLoadingOverlay();

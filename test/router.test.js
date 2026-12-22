@@ -17,7 +17,10 @@ function setup(options = {}) {
     dedupeEntries: options.dedupeEntries,
     onDedupeChanged: (entries) => { saved.dedupe = entries; },
     onSessionsChanged: () => { saved.sessionChanges += 1; },
+    onShareConfirmed: options.onShareConfirmed,
+    isAllowed: options.isAllowed,
     limiter: options.limiter,
+    deviceLimit: options.deviceLimit,
   });
   const received = { events: [], daylogs: [] };
   const handler = {
@@ -102,6 +105,43 @@ test('rate limit holds, then recovers in the next window', async () => {
   assert.equal((await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 1, T0 + 2)))).ok, true);
 });
 
+test('one flooded stove guard cannot starve another', async () => {
+  const s = setup({ deviceLimit: 3 });
+  const other = { events: [] };
+  s.router.registerDevice(DEVICE_ID, s.handler);
+  s.router.registerDevice(OTHER_ID, { onSaferaEvent: async (e) => { other.events.push(e); }, onSaferaDaylog: async () => {} });
+  let limited = 0;
+  for (let i = 0; i < 20; i++) {
+    const result = await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 6, T0 + i)));
+    if (result.category === 'rate_limited') limited += 1;
+  }
+  assert.equal(limited, 17);
+  assert.equal((await s.router.handleMessage('device', dev(eventBody(OTHER_ID, 1, T0)))).ok, true);
+  assert.equal(other.events[0].kind, 'alarm_raised', 'the alarm from the other stove guard still gets through');
+});
+
+test('a paired serial that Safera never confirmed is treated as unknown', async () => {
+  const allowed = new Set([DEVICE_ID]);
+  const s = setup({ isAllowed: (id) => allowed.has(id) });
+  s.router.registerDevice(DEVICE_ID, s.handler);
+  s.router.registerDevice(OTHER_ID, s.handler);
+  assert.equal((await s.router.handleMessage('device', dev(eventBody(OTHER_ID, 1, T0)))).category, 'unknown_device');
+  assert.equal((await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 1, T0)))).ok, true);
+  assert.equal(s.received.events.length, 1);
+});
+
+test('a confirmed share is reported once per confirmation, a listing is not', async () => {
+  const confirmed = [];
+  const s = setup({ onShareConfirmed: (ids) => confirmed.push(ids) });
+  const rid = s.router.openSession();
+  await s.router.handleMessage('user', dev(userBody([{ deviceID: DEVICE_ID, deviceName: 'Kitchen' }], rid)));
+  assert.deepEqual(confirmed, []);
+  await s.router.handleMessage('user', dev(userBody([DEVICE_ID], rid)));
+  assert.deepEqual(confirmed, [[DEVICE_ID]]);
+  await s.router.handleMessage('user', dev(userBody([DEVICE_ID], 'f'.repeat(24))));
+  assert.equal(confirmed.length, 1, 'a share without our code confirms nothing');
+});
+
 test('user info is accepted only with a one-time code from an open session', async () => {
   const s = setup();
   const rid = s.router.openSession();
@@ -155,8 +195,9 @@ test('sessions expire, are bounded, and report changes', async () => {
   const first = s.router.openSession();
   assert.deepEqual(s.router.activeRids(), [first]);
   s.advance(SESSION_TTL_MS / 1000 + 1);
-  assert.deepEqual(s.router.activeRids(), []);
+  // Økten er utløpt i det øyeblikket tiden er gått, også før noen har ryddet.
   assert.equal(s.router.getSession(first), null);
+  assert.deepEqual(s.router.activeRids(), []);
   assert.equal((await s.router.handleMessage('user', dev(userBody([DEVICE_ID], first)))).category, 'unauthorized');
   const rids = [];
   for (let i = 0; i < 7; i++) rids.push(s.router.openSession());
@@ -209,6 +250,24 @@ test('shape summary holds field names and types, never values', async () => {
   for (const value of [DEVICE_ID, OTHER_ID, 'Kitchen', 'synthetic@example.invalid', rid]) assert.equal(text.includes(value), false);
   assert.equal(describeShape('{"data":"x"}'), 'string(12)');
   assert.equal(describeShape({ data: '{"id":1}' }).data, 'string(8)', 'a JSON string inside data is visible as such');
+});
+
+test('shape summary is safe against hostile bodies', async () => {
+  let deep = [];
+  const top = deep;
+  for (let i = 0; i < 20000; i++) { const inner = []; deep.push(inner); deep = inner; }
+  assert.doesNotThrow(() => describeShape(top), 'deeply nested arrays do not overflow the stack');
+  const named = describeShape({ 'evil <b>name</b>': 1, 'a\nb': 2 });
+  assert.deepEqual(Object.keys(named), ['evil??b?name??b?', 'a?b'], 'field names cannot carry text into pasted diagnostics');
+  describeShape(JSON.parse('{"__proto__":{"polluted":true}}'));
+  assert.equal({}.polluted, undefined);
+
+  const s = setup();
+  s.router.registerDevice(DEVICE_ID, s.handler);
+  await s.router.handleMessage('device', dev({ data: { id: DEVICE_ID, event: {}, pad: 'x'.repeat(20000) } }));
+  assert.equal(s.router.getStats().rejected.too_large, 1);
+  assert.equal(s.router.getStats().shapes.device, null, 'an oversized body is not described');
+  assert.equal((await s.router.handleMessage('device', dev(top))).category, 'malformed');
 });
 
 // ------------------------------------------------------------- WebhookManager

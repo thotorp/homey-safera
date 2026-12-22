@@ -4,7 +4,9 @@
     "not_configured": "This version of the app is not fully set up, so nothing from Safera can be received. Please update the app, or contact the developer if this continues.",
     "webhook_failed": "Homey could not start listening for messages from Safera. Check that Homey is online, then open Repair and try again.",
     "no_devices_found": "Safera did not share any new stove guard with Homey. Go back, sign in to Safera, tick your stove guard and press Connect.",
-    "unexpected": "Something unexpected went wrong. Please try again."
+    "unexpected": "Something unexpected went wrong. Please try again.",
+    "not_confirmed": "Safera has not confirmed that this stove guard is shared with this Homey. Open Repair and sign in to Safera again.",
+    "sign_in_failed": "Homey could not start listening for the answer from Safera. Check that Homey is online and try again."
   },
   "common": {
     "copy": "Copy",
@@ -33,7 +35,7 @@
     "state_all_paired": "The stove guards you shared are already added to Homey.",
     "state_expired": "This took more than half an hour, so the sign-in has expired. Start again.",
     "open_again": "Open Safera again",
-    "continue_anyway": "I have pressed Connect"
+    "state_full": "Homey can follow at most __max__ stove guards. Remove one in Homey before adding another."
   },
   "repair": {
     "title": "Safera connection",
@@ -72,6 +74,41 @@
     "share_intro": "Use this if the stove guard is no longer shared with Homey. The device in Homey stays the same, with its Flows and history.",
     "share_ok": "Safera confirms that this stove guard is shared with Homey.",
     "share_wrong": "Safera confirmed the sharing, but not for this stove guard. Open Safera again and tick the right one. Nothing was changed in Homey.",
-    "diagnostics_intro": "This summary contains no full serial numbers and no measurements. You can paste it into a support request."
+    "diagnostics_intro": "This summary contains no measurements and only the last two characters of the serial number. You can paste it into a support request.",
+    "listening_not_confirmed": "No, the sharing is not confirmed",
+    "forget": "Forget remembered status",
+    "forget_confirm": "Set alarm, cooking, error and battery status in Homey to unknown? Use this if Homey shows something that is no longer true. Nothing is sent to the stove guard, and measurements and history are kept.",
+    "forget_done": "The status is now unknown until Safera reports something new."
+  },
+  "category": {
+    "not_configured": "App not set up",
+    "unauthorized": "Not from an ongoing sign-in",
+    "rate_limited": "Too many messages",
+    "too_large": "Message too large",
+    "malformed": "Unreadable message",
+    "unsupported": "Unsupported format",
+    "unknown_device": "For a stove guard that is not added here",
+    "implausible_time": "Impossible time stamp"
+  },
+  "event": {
+    "stove_alarm": "Stove alarm",
+    "stove_alarm_pcu_disconnected": "Stove alarm, power cut",
+    "stove_alarm_cleared": "Stove alarm cleared",
+    "cooking_start": "Cooking started",
+    "cooking_stop": "Cooking ended",
+    "battery_low": "Battery low",
+    "critical_error": "Device error",
+    "critical_error_pcu_shutdown": "Device error, power cut",
+    "critical_error_cleared": "Device error resolved",
+    "water_leakage_alarm": "Water leak",
+    "water_leakage_alarm_cleared": "Water leak cleared",
+    "connection_test": "Connection test",
+    "connection_test_manual": "Connection test from the app",
+    "device_reboot": "Stove guard restarted",
+    "ok_button_press": "OK button pressed",
+    "stove_not_used": "Stove not used",
+    "stove_usage_strange": "Unusual use of the stove",
+    "total_reset_done": "Stove guard reset",
+    "other": "Event __code__"
   }
 }

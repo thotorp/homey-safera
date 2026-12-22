@@ -49,9 +49,14 @@ for (const key of no) if (!en.includes(key)) problems.push(`locales/en.json mang
 const used = new Set();
 for (const file of files.filter((f) => /\.(js|html)$/.test(f) && !f.includes(`${path.sep}tools${path.sep}`) && !f.includes(`${path.sep}test${path.sep}`))) {
   const text = fs.readFileSync(file, 'utf8');
-  for (const match of text.matchAll(/(?:__\(\s*|data-i18n(?:-[a-z]+)?=)["']([a-z0-9_.]+)["']/g)) used.add(match[1]);
+  for (const match of text.matchAll(/(?:__\(\s*|\btr\(\s*|\blookup\(\s*|data-i18n(?:-[a-z]+)?=)["']([a-z0-9_.]+)["']/g)) used.add(match[1]);
 }
-for (const key of used) if (!en.includes(key)) problems.push(`Oversettelse mangler: ${key}`);
+for (const key of used) {
+  // Nøkler som ender på punktum eller understrek er en forstavelse til et oppslag som bygges ved kjøring.
+  if (/[._]$/.test(key)) {
+    if (!en.some((k) => k.startsWith(key))) problems.push(`Ingen oversettelser begynner med: ${key}`);
+  } else if (!en.includes(key)) problems.push(`Oversettelse mangler: ${key}`);
+}
 
 const before = fs.readFileSync(path.join(root, 'app.json'), 'utf8');
 execFileSync(process.execPath, [path.join(__dirname, 'build-manifest.js')], { stdio: 'pipe' });

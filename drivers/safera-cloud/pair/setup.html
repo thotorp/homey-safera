@@ -9,6 +9,9 @@
   .sf-status.sf-ok { background: rgba(46, 160, 67, 0.18); }
   .sf-status.sf-bad { background: rgba(218, 54, 51, 0.16); }
   .sf-gap { height: 10px; }
+  /* Homeys knappeklasser setter selv display, så hidden-attributtet alene skjuler dem ikke sikkert. */
+  #sf-root [hidden] { display: none !important; }
+  .sf-wide { width: 100%; }
 </style>
 
 <div id="sf-root">
@@ -34,9 +37,7 @@
     <h1 class="homey-title" data-i18n="pair.share_title"></h1>
     <p class="sf-text" data-i18n="pair.share_how"></p>
     <div class="sf-status" id="sf-status"></div>
-    <button class="homey-button-primary-full" id="sf-continue" data-i18n="pair.continue_anyway" hidden></button>
-    <div class="sf-gap"></div>
-    <button class="homey-button-secondary-full" id="sf-again" data-i18n="pair.open_again"></button>
+    <button class="homey-button-secondary-shadow sf-wide" id="sf-again" data-i18n="pair.open_again"></button>
     <div class="sf-gap"></div>
     <button class="homey-button-transparent" id="sf-back" data-i18n="common.back"></button>
   </section>
@@ -49,6 +50,7 @@
     var pollTimer = null;
     var waitingSince = null;
     var LONG_WAIT_MS = 120000;
+    var MAX_DEVICES = 4;
 
     function tr(key, tokens) { return Homey.__(key, tokens || {}); }
 
@@ -88,19 +90,19 @@
     }
 
     function blocked(problem) {
-      var key = problem === 'not_configured' ? 'errors.not_configured' : 'errors.webhook_failed';
+      var key = problem === 'not_configured' ? 'errors.not_configured' : 'errors.sign_in_failed';
       document.getElementById('sf-blocked-text').textContent = tr(key);
       show('blocked');
     }
 
     function poll() {
       call('get_status').then(function (status) {
-        var proceed = document.getElementById('sf-continue');
-        proceed.hidden = true;
         if (status.state === 'confirmed') {
           if (status.available > 0) {
             stopPolling();
             Homey.showView('list_devices');
+          } else if (status.full) {
+            setStatus(tr('pair.state_full', { max: MAX_DEVICES }), 'bad');
           } else if (status.total > 0) {
             setStatus(tr('pair.state_all_paired'), 'ok');
           } else {
@@ -108,8 +110,6 @@
           }
         } else if (status.state === 'listed') {
           setStatus(tr('pair.state_listed'));
-          // Hvis Saferas bekreftelse skulle utebli, kan brukeren likevel gå videre til listen.
-          proceed.hidden = status.available === 0;
         } else if (status.state === 'expired') {
           stopPolling();
           setStatus(tr('pair.state_expired'), 'bad');
@@ -126,7 +126,6 @@
         Homey.hideLoadingOverlay();
         show('share');
         setStatus(tr('pair.state_waiting'));
-        document.getElementById('sf-continue').hidden = true;
         waitingSince = Date.now();
         stopPolling();
         pollTimer = setInterval(poll, 2500);
@@ -145,7 +144,6 @@
     document.getElementById('sf-signin').addEventListener('click', signIn);
     document.getElementById('sf-again').addEventListener('click', signIn);
     document.getElementById('sf-back').addEventListener('click', function () { show('welcome'); });
-    document.getElementById('sf-continue').addEventListener('click', function () { stopPolling(); Homey.showView('list_devices'); });
     document.getElementById('sf-retry').addEventListener('click', function () {
       Homey.showLoadingOverlay();
       call('retry').then(function (setup) {

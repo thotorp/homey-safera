@@ -748,11 +748,11 @@
         "id": "cooking_alarm_confirmed_clear",
         "title": {
           "en": "The stove alarm is confirmed clear",
-          "no": "Komfyralarmen er bekreftet klar"
+          "no": "Komfyralarmen er bekreftet inaktiv"
         },
         "titleFormatted": {
           "en": "The stove alarm !{{is|is not}} confirmed clear",
-          "no": "Komfyralarmen !{{er|er ikke}} bekreftet klar"
+          "no": "Komfyralarmen !{{er|er ikke}} bekreftet inaktiv"
         },
         "hint": {
           "en": "If the state is unknown, for example because nothing has been received for 36 hours, the Flow stops. It never continues on a guess.",

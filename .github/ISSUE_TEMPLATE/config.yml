@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Security problem
     url: https://github.com/thotorp/homey-safera/security/advisories/new
-    about: Report privately. Do not post keys or webhook addresses in an issue.
+    about: Report privately. Do not post a full serial number or a webhook address in an issue.

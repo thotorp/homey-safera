@@ -149,8 +149,8 @@ const manifest = {
     conditions: [
       condition('cooking_alarm_confirmed_active', t('The stove alarm is confirmed active', 'Komfyralarmen er bekreftet aktiv'),
         t('The stove alarm !{{is|is not}} confirmed active', 'Komfyralarmen !{{er|er ikke}} bekreftet aktiv'), unknownStops),
-      condition('cooking_alarm_confirmed_clear', t('The stove alarm is confirmed clear', 'Komfyralarmen er bekreftet klar'),
-        t('The stove alarm !{{is|is not}} confirmed clear', 'Komfyralarmen !{{er|er ikke}} bekreftet klar'), unknownStops),
+      condition('cooking_alarm_confirmed_clear', t('The stove alarm is confirmed clear', 'Komfyralarmen er bekreftet inaktiv'),
+        t('The stove alarm !{{is|is not}} confirmed clear', 'Komfyralarmen !{{er|er ikke}} bekreftet inaktiv'), unknownStops),
       condition('cooking_is_active', t('Cooking is in progress', 'Matlaging pågår'),
         t('Cooking !{{is|is not}} in progress', 'Matlaging !{{pågår|pågår ikke}}'), unknownStops),
       condition('device_error_is_active', t('A device error is active', 'En enhetsfeil er aktiv'),

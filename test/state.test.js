@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { createState, reviveState, applyEvent, applyDaylog } = require('../lib/normalized/reducer');
+const { createState, reviveState, applyEvent, applyDaylog, forgetAspects } = require('../lib/normalized/reducer');
 const caps = require('../lib/normalized/capabilities');
 const fresh = require('../lib/normalized/freshness');
 const { parseMessage } = require('../lib/cloud/push');
@@ -125,9 +125,11 @@ test('errors: flags are unpacked, and cleared only explicitly', () => {
 });
 
 test('water and battery events', () => {
+  assert.equal(caps.selectCapabilities(createState()).includes('alarm_water'), false, 'no water alarm before Safera has said anything about water');
   let r = applyEvent(createState(), ev(15, T0));
   assert.equal(caps.toCapabilityValues(r.state, (T0 + 5) * 1000).alarm_water, true);
   assert.ok(caps.selectCapabilities(r.state).includes('alarm_water'));
+  assert.equal(caps.selectCapabilities(r.state).includes('safera_cooking_energy_day'), false);
   r = applyEvent(r.state, ev(22, T0 + 10));
   assert.equal(caps.toCapabilityValues(r.state, (T0 + 15) * 1000).alarm_water, false);
 
@@ -208,7 +210,8 @@ test('capabilities: air quality and power unit appear only on evidence', () => {
   assert.equal(caps.toCapabilityValues(plain, (T0 + 60) * 1000).measure_pm25, null);
   const pro = applyDaylog(createState(), log({ endUtcSec: T0, pcuPaired: 1, cookingWh: 1250 }, T0 + 60)).state;
   const list = caps.selectCapabilities(pro);
-  for (const id of ['measure_co2', 'measure_pm25', 'safera_tvoc', 'safera_aqi', 'alarm_water', 'safera_cooking_energy_day']) assert.ok(list.includes(id));
+  for (const id of ['measure_co2', 'measure_pm25', 'safera_tvoc', 'safera_aqi', 'safera_cooking_energy_day']) assert.ok(list.includes(id));
+  assert.equal(list.includes('alarm_water'), false, 'a power unit alone says nothing about a leak sensor');
   assert.equal(caps.toCapabilityValues(pro, (T0 + 60) * 1000).safera_cooking_energy_day, 1.25);
 });
 
@@ -246,7 +249,163 @@ test('diagnostics contain no identifiers, keys or measurements', () => {
   const text = JSON.stringify(report);
   assert.equal(text.includes(DEVICE_ID), false);
   assert.equal(text.includes('21.97'), false);
-  assert.equal(report.device.id, '••••ST01');
+  assert.equal(report.device.id, '••••01');
   assert.equal(report.device.alarm, 'active');
   assert.equal(report.messages.rejected.unauthorized, 1);
+});
+
+// ------------------------------------------------------------- funn fra granskingen
+
+test('alarm: a late clear never overrides a newer raise', () => {
+  let r = applyEvent(createState(), ev(1, T0 + 100));
+  r = applyEvent(r.state, ev(21, T0 + 50, T0 + 200));
+  assert.equal(r.state.alarm.state, 'active', 'an older clear arriving late must not silence a newer alarm');
+  assert.equal(r.changed, false);
+  assert.equal(triggers(r).includes('cooking_alarm_cleared'), false);
+});
+
+test('nothing can be dated into the future and shadow what comes next', () => {
+  // En klarering datert fem minutter fram (innenfor det som godtas) settes til mottakstidspunktet.
+  let r = applyEvent(createState(), ev(21, T0 + 300, T0));
+  assert.equal(r.state.alarm.since, T0 * 1000);
+  // En ekte alarm ett sekund senere slipper derfor gjennom og utløser kortet.
+  r = applyEvent(r.state, ev(1, T0 + 1));
+  assert.equal(r.state.alarm.state, 'active');
+  assert.deepEqual(triggers(r), ['cooking_alarm_raised', 'safera_event_received']);
+});
+
+test('event time: once the basis is proven, a late event is not mistaken for a live one', () => {
+  // Første hendelse kommer i tide med lokal tid i tidsstempelet (+2 t). Det beviser grunnlaget.
+  let r = applyEvent(createState(), ev(3, T0 + 7200, T0 + 2, { timezone: 7200 }));
+  assert.equal(r.state.eventBasis, 'local');
+  assert.equal(r.live, true);
+  // En alarm som skjedde for tre timer siden, levert nå. Uten lås ville den sett én time gammel ut.
+  const happened = T0 + 10 * 3600;
+  r = applyEvent(r.state, ev(1, happened + 7200, happened + 3 * 3600, { timezone: 7200 }));
+  assert.equal(r.state.alarm.since, happened * 1000);
+  assert.equal(r.live, false);
+  assert.deepEqual(r.effects, [], 'a three hour old alarm is history, not a live trigger');
+  assert.equal(reviveState(JSON.parse(JSON.stringify(r.state))).eventBasis, 'local');
+  assert.equal(reviveState({ v: 1, eventBasis: 'nonsense' }).eventBasis, null);
+});
+
+test('daylog: an alarm we never heard about turns a known clear into unknown', () => {
+  // Klarert i går. Dagens logg viser én alarm, men vi fikk aldri hendelsen.
+  let state = applyEvent(applyEvent(createState(), ev(1, T0 - 3600)).state, ev(21, T0 - 3000)).state;
+  const end = T0 + 24 * HOUR;
+  const r = applyDaylog(state, log({ endUtcSec: end, alarms: 1 }, end + 60));
+  assert.equal(r.state.alarm.state, 'unknown');
+  assert.equal(r.state.alarm.basis, 'daylog');
+  assert.equal(caps.toCapabilityValues(r.state, (end + 120) * 1000).alarm_generic, null);
+
+  // Fikk vi derimot både alarmen og klareringen, står klareringen.
+  state = createState();
+  state = applyEvent(state, ev(1, T0 + 3600)).state;
+  state = applyEvent(state, ev(21, T0 + 3700)).state;
+  const seen = applyDaylog(state, log({ endUtcSec: end, alarms: 1 }, end + 60));
+  assert.equal(seen.state.alarm.state, 'clear');
+  assert.equal(seen.state.alarm.basis, 'event');
+});
+
+test('daylog: an alarm in the log never clears or downgrades an active alarm', () => {
+  const state = applyEvent(createState(), ev(1, T0 + 3600)).state;
+  const end = T0 + 24 * HOUR;
+  for (const options of [{ alarms: 0 }, { alarms: 1 }, { alarms: 3 }]) {
+    assert.equal(applyDaylog(state, log({ endUtcSec: end, ...options }, end + 60)).state.alarm.state, 'active');
+  }
+});
+
+test('daylog: only a log delivered on time can turn unknown into clear', () => {
+  const onTime = applyDaylog(createState(), log({ endUtcSec: T0 }, T0 + 5 * HOUR));
+  assert.equal(onTime.state.alarm.state, 'clear');
+  const late = applyDaylog(createState(), log({ endUtcSec: T0 }, T0 + 7 * HOUR));
+  assert.equal(late.state.alarm.state, 'unknown', 'a seven hour old quiet day says nothing about now');
+  assert.equal(late.state.error.state, 'unknown');
+});
+
+test('daylog: a log that arrives days late is history, not the latest measurement', () => {
+  const first = applyDaylog(createState(), log({ endUtcSec: T0, temperature: 20 }, T0 + 60));
+  const end = T0 + 24 * HOUR;
+  const late = applyDaylog(first.state, log({ endUtcSec: end, temperature: 30, cookingSeconds: 900 }, end + 40 * HOUR));
+  assert.equal(late.newer, true);
+  assert.equal(late.displayed, false);
+  assert.equal(late.state.daylog.latest.temperature, 20.47, 'the shown measurement does not jump to an old value');
+  assert.equal(late.state.daylog.cookingSeconds, 0);
+  assert.deepEqual(triggers(late), ['sensor_batch_received']);
+  assert.equal(late.effects[0].tokens.delay, 40 * 60);
+  // Rekkefølgen huskes likevel: den samme loggen eller en eldre flytter ingenting etterpå.
+  const again = applyDaylog(late.state, log({ endUtcSec: end, temperature: 30 }, end + 41 * HOUR));
+  assert.equal(again.newer, false);
+  const older = applyDaylog(late.state, log({ endUtcSec: end - 12 * HOUR, temperature: 5 }, end + 41 * HOUR));
+  assert.equal(older.newer, false);
+});
+
+test('errors: a clean full day answers unknown, error flags after a clear raise doubt', () => {
+  let r = applyDaylog(createState(), log({ endUtcSec: T0 }, T0 + 60));
+  assert.equal(r.state.error.state, 'clear');
+  assert.equal(caps.toCapabilityValues(r.state, (T0 + 120) * 1000).safera_alarm_error, false);
+
+  // Batteriflaggene og de ikke-kritiske flaggene teller ikke som enhetsfeil.
+  r = applyDaylog(createState(), log({ endUtcSec: T0, miuFailures: (1 << 9) | (1 << 13) }, T0 + 60));
+  assert.equal(r.state.error.state, 'clear');
+  assert.equal(r.state.battery.state, 'low');
+
+  r = applyDaylog(createState(), log({ endUtcSec: T0, miuFailures: 1 << 1 }, T0 + 60));
+  assert.equal(r.state.error.state, 'unknown', 'a day with error flags is not a clean bill of health');
+
+  let state = applyEvent(applyEvent(createState(), ev(14, T0 - 7200)).state, ev(20, T0 - 7000)).state;
+  state = applyDaylog(state, log({ endUtcSec: T0 + 24 * HOUR, miuFailures: 1 << 1 }, T0 + 24 * HOUR + 60)).state;
+  assert.equal(state.error.state, 'unknown');
+
+  // En aktiv feil røres ikke av en ren logg. Bare Saferas egen melding retter den.
+  state = applyEvent(createState(), ev(14, T0 + 100)).state;
+  state = applyDaylog(state, log({ endUtcSec: T0 + 24 * HOUR }, T0 + 24 * HOUR + 60)).state;
+  assert.equal(state.error.state, 'active');
+});
+
+test('total reset: what was remembered becomes unknown, never clear', () => {
+  let state = applyEvent(createState(), ev(1, T0)).state;
+  state = applyEvent(state, ev(3, T0 + 10)).state;
+  const r = applyEvent(state, ev(9, T0 + 600));
+  assert.equal(r.state.alarm.state, 'unknown');
+  assert.equal(r.state.cooking.state, 'unknown');
+  assert.equal(r.changed, true);
+  assert.equal(triggers(r).includes('cooking_alarm_cleared'), false, 'a reset is not a clear');
+  // En tilbakestilling som leveres sent, visker ikke ut noe nyere.
+  const late = applyEvent(applyEvent(createState(), ev(1, T0 + 900)).state, ev(9, T0 + 600, T0 + 1000));
+  assert.equal(late.state.alarm.state, 'active');
+});
+
+test('forget: every aspect becomes unknown, measurements stay', () => {
+  let state = applyEvent(createState(), ev(1, T0)).state;
+  state = applyDaylog(state, log({ endUtcSec: T0 + 100 }, T0 + 160)).state;
+  const forgotten = forgetAspects(state, (T0 + 500) * 1000);
+  for (const key of ['alarm', 'cooking', 'error', 'water', 'battery']) assert.equal(forgotten[key].state, 'unknown');
+  assert.equal(forgotten.daylog.latest.temperature, 21.97);
+  assert.equal(state.alarm.state, 'active', 'the input is not mutated');
+  // Noe som skjedde FØR glemmingen, men leveres etterpå, får ikke vekke det gamle til live.
+  const stale = applyEvent(forgotten, ev(21, T0 + 400, T0 + 600));
+  assert.equal(stale.state.alarm.state, 'unknown');
+  const fresh = applyEvent(forgotten, ev(1, T0 + 700));
+  assert.equal(fresh.state.alarm.state, 'active');
+});
+
+test('events in the same second: the one that arrived last decides', () => {
+  // Saferas tidsstempler har hele sekunder. Alarm og kvittering kan dele sekund.
+  let r = applyEvent(createState(), ev(1, T0, T0 + 1));
+  r = applyEvent(r.state, ev(21, T0, T0 + 2));
+  assert.equal(r.state.alarm.state, 'clear', 'a clear in the same second as the raise is not thrown away');
+  assert.deepEqual(triggers(r), ['cooking_alarm_cleared', 'safera_event_received']);
+  r = applyEvent(createState(), ev(3, T0, T0 + 1));
+  r = applyEvent(r.state, ev(4, T0, T0 + 2));
+  assert.equal(r.state.cooking.state, 'inactive');
+});
+
+test('raises are remembered in a bounded list and survive a restart', () => {
+  let state = createState();
+  for (let i = 0; i < 30; i++) state = applyEvent(state, ev(1, T0 + i * 10)).state;
+  assert.equal(state.raises.length, 20);
+  assert.equal(state.raises[19], (T0 + 290) * 1000);
+  assert.deepEqual(reviveState(JSON.parse(JSON.stringify(state))).raises, state.raises);
+  assert.deepEqual(reviveState({ v: 1, raises: 'x' }).raises, []);
 });

@@ -3,7 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { decodeDaylog, DaylogError } = require('../lib/cloud/daylog');
+const fs = require('node:fs');
+const path = require('node:path');
+const { decodeDaylog, DaylogError, crc16ccitt } = require('../lib/cloud/daylog');
 const { describeEvent, resolveEventTime, isTestEvent } = require('../lib/cloud/events');
 const { parseMessage, detectDeviceMessageType } = require('../lib/cloud/push');
 const { CATEGORY, PushError } = require('../lib/cloud/errors');
@@ -91,12 +93,53 @@ test('events: fire extinguishing and unknown codes never change alarm state', ()
   for (const code of [16, 5, 31, 999]) assert.equal(describeEvent(code).kind, 'notice');
 });
 
-test('events: timestamp basis is chosen by plausibility', () => {
+test('events: an impossible reading proves the other one', () => {
   const received = 1_800_000_000_000;
   const sec = received / 1000;
-  assert.deepEqual(resolveEventTime(sec - 2, 7200, received), { observedAt: received - 2000, basis: 'utc' });
-  assert.deepEqual(resolveEventTime(sec - 2 + 7200, 7200, received), { observedAt: received - 2000, basis: 'local' });
-  assert.equal(resolveEventTime(sec - 5, 0, received).basis, 'utc');
+  // Øst for Greenwich, lokal tid i tidsstempelet: UTC-tolkningen havner to timer inn i framtiden.
+  assert.deepEqual(resolveEventTime(sec - 2 + 7200, 7200, received), { observedAt: received - 2000, basis: 'local', proven: true });
+  // Vest for Greenwich, UTC i tidsstempelet: lokal-tolkningen havner i framtiden.
+  assert.deepEqual(resolveEventTime(sec - 2, -18000, received), { observedAt: received - 2000, basis: 'utc', proven: true });
+  // Begge mulige: nærmest mottak velges, men ingenting er bevist.
+  assert.deepEqual(resolveEventTime(sec - 2, 7200, received), { observedAt: received - 2000, basis: 'utc', proven: false });
+  assert.deepEqual(resolveEventTime(sec - 5, 0, received), { observedAt: received - 5000, basis: 'utc', proven: false });
+});
+
+test('events: a proven basis is kept for late deliveries', () => {
+  const received = 1_800_000_000_000;
+  const sec = received / 1000;
+  // Hendelsen skjedde for tre timer siden, tidsstempelet er lokal tid (+2 t).
+  const stamp = sec - 3 * 3600 + 7200;
+  // Uten lås gjetter nærhetsregelen feil vei: den ser ut til å være én time gammel.
+  assert.equal(resolveEventTime(stamp, 7200, received).observedAt, received - 3600 * 1000);
+  // Med bevist grunnlag blir den riktig datert.
+  assert.deepEqual(resolveEventTime(stamp, 7200, received, 'local'), { observedAt: received - 3 * 3600 * 1000, basis: 'local', proven: false });
+  assert.equal(resolveEventTime(stamp, 7200, received, 'utc').observedAt, stamp * 1000);
+});
+
+test('daylog: checksum matches the published CRC-16/CCITT-FALSE check value', () => {
+  // Uavhengig fasit: sjekkverdien for «123456789» er 0x29B1 for denne varianten.
+  assert.equal(crc16ccitt(Buffer.from('123456789', 'ascii'), 0, 9, 0xffff), 0x29b1);
+});
+
+test('daylog: decodes the example from Safera\'s own documentation', (t) => {
+  // Eksempelet er Saferas og ligger ikke i repoet. Finnes det lokalt i private/, brukes det som fasit.
+  const file = path.join(__dirname, '..', 'private', 'safera-doc-example.json');
+  if (!fs.existsSync(file)) {
+    t.skip('private/safera-doc-example.json is not present');
+    return;
+  }
+  const record = decodeDaylog(JSON.parse(fs.readFileSync(file, 'utf8')).data.daylog);
+  assert.equal(record.crcOk, true);
+  assert.equal(record.dayCount, 1142);
+  assert.equal(record.timezoneSec, 7200);
+  assert.equal(new Date(record.endAt).toISOString(), '2026-03-30T22:00:00.000Z');
+  assert.equal(record.slotCount, 48);
+  assert.equal(record.samples[0].temperature, 22.24);
+  assert.equal(record.samples[0].eco2, 919);
+  assert.deepEqual(record.cookings, { count: 1, slots: [33, 34, 35] });
+  assert.equal(record.cookingSeconds, 1927);
+  assert.equal(record.stoveType, 'induction');
 });
 
 test('push: parses a documented event shape', () => {
@@ -127,6 +170,8 @@ test('push: rejects malformed events', () => {
   assert.equal(reject(eventBody(DEVICE_ID, 1, END, { timezone: 999999 })), CATEGORY.MALFORMED);
   assert.equal(reject(eventBody(DEVICE_ID, 1, END - 40 * 86400)), CATEGORY.IMPLAUSIBLE_TIME);
   assert.equal(reject(eventBody(DEVICE_ID, 1, END + 5 * 86400)), CATEGORY.IMPLAUSIBLE_TIME);
+  assert.equal(reject(eventBody(DEVICE_ID, 1, END + 120 + 30 * 60)), CATEGORY.IMPLAUSIBLE_TIME, 'half an hour ahead is not clock drift');
+  assert.equal(parseMessage('event', eventBody(DEVICE_ID, 1, END + 120 + 5 * 60), NOW).kind, 'alarm_raised', 'a few minutes of drift is tolerated');
   assert.equal(reject({ data: { id: DEVICE_ID, event: {}, pad: 'x'.repeat(20000) } }), CATEGORY.TOO_LARGE);
   assert.equal(category(() => parseMessage('nonsense', eventBody(DEVICE_ID, 1, END), NOW)), CATEGORY.MALFORMED);
 });
@@ -141,6 +186,7 @@ test('push: parses a daylog and maps decoder failures to categories', () => {
   assert.equal(category(() => parseMessage('daylog', daylogBody(DEVICE_ID, { version: 9 }), NOW)), CATEGORY.UNSUPPORTED);
   assert.equal(category(() => parseMessage('daylog', { data: { id: DEVICE_ID, daylog: 'abc' } }, NOW)), CATEGORY.UNSUPPORTED);
   assert.equal(category(() => parseMessage('daylog', daylogBody(DEVICE_ID, { endUtcSec: END - 90 * 86400 }), NOW)), CATEGORY.IMPLAUSIBLE_TIME);
+  assert.equal(category(() => parseMessage('daylog', daylogBody(DEVICE_ID, { endUtcSec: END + 3 * 3600 }), NOW)), CATEGORY.IMPLAUSIBLE_TIME);
 });
 
 const RID = 'a1b2c3d4e5f60718293a4b5c';
@@ -206,7 +252,7 @@ test('setup: partner addresses are static and carry no personal key', () => {
 });
 
 test('setup: masking hides identifiers', () => {
-  assert.equal(setup.maskId('Sense_4DB009'), '••••B009');
+  assert.equal(setup.maskId('Sense_4DB009'), '••••09');
   assert.equal(setup.maskId('abc'), '••••');
   assert.equal(setup.maskId(undefined), '');
 });

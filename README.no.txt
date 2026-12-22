@@ -2,10 +2,14 @@ Følg Safera Sense komfyrvakten med Wi-Fi i Homey. Se når komfyralarmen går og
 
 Appen bare lytter. Den kan aldri styre komfyren, kvittere en alarm eller endre en innstilling på komfyrvakten.
 
-Alarmer og matlaging kommer i løpet av sekunder. Målingene kommer én gang i døgnet, like etter midnatt, fordi det er slik Safera leverer dem.
+Alarmer og matlaging kommer normalt i løpet av sekunder. Målingene kommer én gang i døgnet, like etter midnatt, fordi det er slik Safera leverer dem. Homey kan ikke hente nyere verdier på forespørsel.
 
-Homey er en ekstra varslingskanal, ikke en brannalarm. Meldinger avhenger av internett og Safera Cloud og kan bli forsinket eller utebli.
+Homey er en ekstra varslingskanal, ikke en brannalarm. Meldinger avhenger av internett, Safera Cloud og Homey, og kan bli forsinket eller utebli.
 
-Du trenger en Safera Cloud-konto med bekreftet e-postadresse. Paringsveiviseren leder deg gjennom å opprette en API-tilkobling i Safera Cloud og logge inn hos Safera med e-post, Google eller Facebook for å dele komfyrvakten.
+Oppsettet er kort. Du trenger en Safera Cloud-konto der komfyrvakten allerede er lagt til. Legg til enheten i Homey og trykk Logg inn hos Safera. Saferas egen side åpnes, der du logger inn med e-post, Google eller Facebook, trykker Agree, huker av komfyrvakten og trykker Connect. Homey ser aldri passordet ditt.
 
-Dette er en uoffisiell fellesskapsapp uten tilknytning til Safera Oy.
+Når du godtar, sender Safera kontoopplysningene dine og enhetslisten gjennom Homeys webhook-tjeneste til din egen Homey. Appen bruker bare enhetenes id og navn. Utvikleren av appen mottar ingenting.
+
+Meldingene kobles til din Homey ved hjelp av serienummeret til komfyrvakten, og Safera signerer dem ikke. Noen som kjenner serienummeret ditt, kan derfor sende falske meldinger til din Homey. La ikke sikkerheten avhenge av denne appen.
+
+Dette er en uoffisiell fellesskapsapp uten tilknytning til Safera Oy. Det er en første testversjon, og den er ennå ikke prøvd mot en ekte komfyrvakt.

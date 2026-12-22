@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const { decodeDaylog, DaylogError } = require('../lib/cloud/daylog');
 const { describeEvent, resolveEventTime, isTestEvent } = require('../lib/cloud/events');
-const { parseMessage } = require('../lib/cloud/push');
+const { parseMessage, detectDeviceMessageType } = require('../lib/cloud/push');
 const { CATEGORY, PushError } = require('../lib/cloud/errors');
 const setup = require('../lib/cloud/setup');
 const { DEVICE_ID, buildDaylog, daylogBody, eventBody, userBody } = require('./helpers/fixtures');
@@ -143,67 +143,70 @@ test('push: parses a daylog and maps decoder failures to categories', () => {
   assert.equal(category(() => parseMessage('daylog', daylogBody(DEVICE_ID, { endUtcSec: END - 90 * 86400 }), NOW)), CATEGORY.IMPLAUSIBLE_TIME);
 });
 
+const RID = 'a1b2c3d4e5f60718293a4b5c';
+
 test('push: user info keeps only devices and rid', () => {
-  const parsed = parseMessage('user', userBody([{ deviceID: 'Sense_A1', deviceName: ' Kitchen ' }, 'Sense_B2', { deviceID: 'bad id' }, 7], 'abc'), NOW);
-  assert.deepEqual(parsed.devices, [{ id: 'Sense_A1', name: 'Kitchen' }, { id: 'Sense_B2', name: null }]);
-  assert.equal(parsed.rid, 'abc');
+  const parsed = parseMessage('user', userBody([{ deviceID: 'Sense_A1', deviceName: ' Kitchen ' }, { deviceID: 'bad id' }, 7], RID), NOW);
+  assert.deepEqual(parsed.devices, [{ id: 'Sense_A1', name: 'Kitchen' }]);
+  assert.equal(parsed.rid, RID);
+  assert.equal(parsed.sharedList, false, 'objects are a listing, not a confirmed share');
   const text = JSON.stringify(parsed);
   for (const secret of ['synthetic@example.invalid', 'Synthetic User', 'Nowhere']) assert.equal(text.includes(secret), false);
 });
 
-test('setup: key ring keeps the old key until the new one is proven', () => {
-  const ring = new setup.KeyRing({ current: 'old-key' });
-  assert.equal(ring.match('old-key'), 'current');
-  assert.equal(ring.match(''), null);
-  assert.equal(ring.match(undefined), null);
-  const pending = ring.beginRotation();
-  assert.equal(ring.beginRotation(), pending, 'starting twice does not create a second key');
-  assert.equal(ring.match('old-key'), 'current');
-  assert.equal(ring.match(pending), 'pending');
-  assert.equal(ring.promote(), true);
-  assert.equal(ring.match('old-key'), null);
-  assert.equal(ring.match(pending), 'current');
-  assert.equal(ring.promote(), false);
+test('push: plain serials mark the list as the confirmed share', () => {
+  const parsed = parseMessage('user', userBody(['Sense_A1', 'Sense_B2'], RID), NOW);
+  assert.deepEqual(parsed.devices, [{ id: 'Sense_A1', name: null }, { id: 'Sense_B2', name: null }]);
+  assert.equal(parsed.sharedList, true);
+  assert.equal(parseMessage('user', userBody([], RID), NOW).sharedList, false);
 });
 
-test('setup: cancelled rotation leaves everything as it was', () => {
-  const ring = new setup.KeyRing({ current: 'old-key' });
-  const pending = ring.beginRotation();
-  assert.equal(ring.cancelRotation(), true);
-  assert.equal(ring.match(pending), null);
-  assert.equal(ring.match('old-key'), 'current');
-  assert.deepEqual(new setup.KeyRing(ring.toJSON()).toJSON(), { current: 'old-key', pending: null });
+test('push: a rid that is not one of ours in form is dropped', () => {
+  for (const rid of ['', 'short', 'A1B2C3D4E5F60718293A4B5C', RID + '00', 42, null]) {
+    assert.equal(parseMessage('user', userBody(['Sense_A1'], rid), NOW).rid, null);
+  }
 });
 
-test('setup: generated keys are long and unique', () => {
-  const a = new setup.KeyRing().current;
-  const b = new setup.KeyRing().current;
-  assert.notEqual(a, b);
-  assert.ok(a.length >= 32);
+test('push: event and daylog are told apart by content', () => {
+  assert.equal(detectDeviceMessageType(eventBody(DEVICE_ID, 1, END)), 'event');
+  assert.equal(detectDeviceMessageType(daylogBody(DEVICE_ID, { endUtcSec: END })), 'daylog');
+  assert.equal(category(() => detectDeviceMessageType({ data: { id: DEVICE_ID } })), CATEGORY.MALFORMED);
+  assert.equal(category(() => detectDeviceMessageType({})), CATEGORY.PROBE);
+  assert.equal(category(() => detectDeviceMessageType(userBody([DEVICE_ID], RID))), CATEGORY.MALFORMED);
 });
 
-test('setup: webhook urls and activation link', () => {
-  const urls = setup.buildWebhookUrls({ webhookId: 'abc123', homeyId: 'homey1', key: 'k-1' });
-  assert.equal(urls.event, 'https://webhooks.athom.com/webhook/abc123?homey=homey1&k=k-1&t=event');
-  assert.ok(urls.daylog.endsWith('&t=daylog'));
-  assert.ok(urls.user.endsWith('&t=user'));
-  assert.equal(setup.buildWebhookUrls({ webhookId: '', homeyId: 'h', key: 'k' }), null);
-
-  const link = setup.buildActivationLink({ sid: ' AbC123def ', token: '1111-2222-3333', rid: 'rid1' });
-  assert.ok(link.startsWith('https://cloud.safera.com/advanced/partner_login.html?sid=AbC123def&token=1111-2222-3333&redirect=https://github.com/'));
-  assert.ok(link.endsWith('&rid=rid1'));
+test('setup: activation link carries the shared connection and a one-time code', () => {
+  const link = setup.buildActivationLink({ sid: ' AbC123def ', token: '1111-2222-3333', rid: RID });
+  assert.equal(link, 'https://cloud.safera.com/advanced/partner_login.html?sid=AbC123def&token=1111-2222-3333&redirect=' + setup.REDIRECT_URL + '&rid=' + RID);
   assert.equal(setup.REDIRECT_URL.includes('?') || setup.REDIRECT_URL.includes('&'), false);
-  assert.throws(() => setup.buildActivationLink({ sid: 'a b', token: '1111-2222', rid: 'r' }), /invalid_sid/);
-  assert.throws(() => setup.buildActivationLink({ sid: 'abcdef', token: 'x&redirect=evil', rid: 'r' }), /invalid_token/);
-  assert.throws(() => setup.buildActivationLink({ sid: 'abcdef', rid: 'r' }), /invalid_token/);
+  assert.throws(() => setup.buildActivationLink({ sid: 'a b', token: '1111-2222', rid: RID }), /invalid_sid/);
+  assert.throws(() => setup.buildActivationLink({ sid: 'abcdef', token: 'x&redirect=evil', rid: RID }), /invalid_token/);
+  assert.throws(() => setup.buildActivationLink({ sid: 'abcdef', rid: RID }), /invalid_token/);
+  assert.throws(() => setup.buildActivationLink({ sid: 'abcdef', token: '1111-2222', rid: 'x&redirect=evil' }), /invalid_rid/);
 });
 
-test('setup: masking hides identifiers and keys', () => {
+test('setup: one-time codes are random and well formed', () => {
+  const a = setup.generateRid();
+  const b = setup.generateRid();
+  assert.notEqual(a, b);
+  assert.match(a, setup.RID_PATTERN);
+  assert.ok(a.length <= 50, 'Safera allows at most 50 characters');
+});
+
+test('setup: partner addresses are static and carry no personal key', () => {
+  const urls = setup.buildPartnerUrls({ deviceWebhookId: 'dev123', userWebhookId: 'usr456' });
+  assert.deepEqual(urls, {
+    event: 'https://webhooks.athom.com/webhook/dev123?t=event',
+    daylog: 'https://webhooks.athom.com/webhook/dev123?t=daylog',
+    user: 'https://webhooks.athom.com/webhook/usr456?t=user',
+  });
+  assert.equal(setup.buildPartnerUrls({ deviceWebhookId: 'dev123' }), null);
+  assert.equal(setup.DEVICE_KEY_PATH, 'body.data.id');
+  assert.equal(setup.USER_KEY_PATH, 'body.data.rid');
+});
+
+test('setup: masking hides identifiers', () => {
   assert.equal(setup.maskId('Sense_4DB009'), '••••B009');
   assert.equal(setup.maskId('abc'), '••••');
-  const masked = setup.maskUrl('https://webhooks.athom.com/webhook/56db7fb12dcf?homey=5f8a9b7c&k=SECRETKEY&t=event');
-  assert.equal(masked.includes('SECRETKEY'), false);
-  assert.equal(masked.includes('56db7fb12dcf'), false);
-  assert.equal(masked.includes('5f8a9b7c'), false);
-  assert.ok(masked.endsWith('&t=event'));
+  assert.equal(setup.maskId(undefined), '');
 });

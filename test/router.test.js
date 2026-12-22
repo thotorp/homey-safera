@@ -3,22 +3,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { EventRouter, RateLimiter } = require('../lib/services/event-router');
-const { KeyRing } = require('../lib/cloud/setup');
-const { DEVICE_ID, OTHER_ID, KEY, daylogBody, eventBody, userBody } = require('./helpers/fixtures');
+const { EventRouter, RateLimiter, describeShape, SESSION_TTL_MS } = require('../lib/services/event-router');
+const { WebhookManager } = require('../lib/services/webhook-manager');
+const { DEVICE_ID, OTHER_ID, daylogBody, eventBody, userBody } = require('./helpers/fixtures');
 
 const T0 = 1798761600;
 
 function setup(options = {}) {
   let now = (T0 + 10) * 1000;
-  const keys = new KeyRing({ current: KEY });
-  const saved = { dedupe: null, promoted: 0 };
+  const saved = { dedupe: null, sessionChanges: 0 };
   const router = new EventRouter({
     clock: () => now,
-    keys,
     dedupeEntries: options.dedupeEntries,
     onDedupeChanged: (entries) => { saved.dedupe = entries; },
-    onKeyPromoted: () => { saved.promoted += 1; },
+    onSessionsChanged: () => { saved.sessionChanges += 1; },
     limiter: options.limiter,
   });
   const received = { events: [], daylogs: [] };
@@ -26,154 +24,305 @@ function setup(options = {}) {
     onSaferaEvent: async (e) => { received.events.push(e); },
     onSaferaDaylog: async (d) => { received.daylogs.push(d); },
   };
-  return { router, keys, saved, received, handler, advance: (sec) => { now += sec * 1000; } };
+  return { router, saved, received, handler, advance: (sec) => { now += sec * 1000; } };
 }
 
-const msg = (t, body, ...rest) => ({ headers: {}, query: { homey: 'x', k: rest.length ? rest[0] : KEY, t }, body });
+const dev = (body) => ({ headers: {}, query: {}, body });
 
-test('routes an authorised event to the right device', async () => {
+test('routes an event and a daylog for a paired device', async () => {
   const s = setup();
   s.router.registerDevice(DEVICE_ID, s.handler);
-  const result = await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 1, T0)));
-  assert.deepEqual(result, { ok: true, type: 'event' });
-  assert.equal(s.received.events.length, 1);
+  assert.deepEqual(await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 1, T0))), { ok: true, type: 'event' });
+  assert.deepEqual(await s.router.handleMessage('device', dev(daylogBody(DEVICE_ID, { endUtcSec: T0 }))), { ok: true, type: 'daylog' });
   assert.equal(s.received.events[0].kind, 'alarm_raised');
+  assert.equal(s.received.daylogs.length, 1);
 });
 
-test('rejects a wrong, missing or empty key before reading the body', async () => {
+test('a serial that is not paired here is rejected and leaves no trace', async () => {
   const s = setup();
   s.router.registerDevice(DEVICE_ID, s.handler);
-  for (const k of ['wrong', '', undefined, KEY.slice(0, -1), ['a']]) {
-    const result = await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 1, T0), k));
-    assert.deepEqual(result, { ok: false, category: 'unauthorized' });
-  }
-  assert.equal(await s.router.handleMessage(undefined).then((r) => r.category), 'unauthorized');
+  const result = await s.router.handleMessage('device', dev(eventBody(OTHER_ID, 1, T0)));
+  assert.deepEqual(result, { ok: false, category: 'unknown_device' });
   assert.equal(s.received.events.length, 0);
-  assert.equal(s.router.getStats().rejected.unauthorized, 6);
-  assert.equal(s.router.getStats().lastRejectedCategory, 'unauthorized');
-});
-
-test('a device serial alone is not authentication', async () => {
-  const s = setup();
-  s.router.registerDevice(DEVICE_ID, s.handler);
-  const result = await s.router.handleMessage({ query: { t: 'event' }, body: eventBody(DEVICE_ID, 21, T0) });
-  assert.equal(result.category, 'unauthorized');
+  assert.equal(s.router.getStats().accepted, 0);
+  assert.equal(s.router.getStats().lastRejectedCategory, 'unknown_device');
+  // Etter paring spilles ingenting av det som kom før.
+  s.router.registerDevice(OTHER_ID, s.handler);
   assert.equal(s.received.events.length, 0);
 });
 
-test('an event for another device never reaches this one', async () => {
+test('events never make a device available for pairing', async () => {
   const s = setup();
-  s.router.registerDevice(DEVICE_ID, s.handler);
-  const result = await s.router.handleMessage(msg('event', eventBody(OTHER_ID, 1, T0)));
-  assert.equal(result.category, 'unknown_device');
-  assert.equal(s.received.events.length, 0);
-  assert.deepEqual(s.router.listDiscovered().map((d) => d.id), [OTHER_ID]);
-});
-
-test('messages for an unpaired device are dropped, not replayed after pairing', async () => {
-  const s = setup();
-  await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 1, T0)));
-  s.router.registerDevice(DEVICE_ID, s.handler);
-  assert.equal(s.received.events.length, 0);
-  assert.deepEqual(s.router.listDiscovered(), [], 'a paired device is no longer offered for pairing');
+  const rid = s.router.openSession();
+  await s.router.handleMessage('device', dev(eventBody(OTHER_ID, 24, T0)));
+  assert.deepEqual(s.router.getSession(rid).devices, []);
 });
 
 test('duplicates are delivered once, also after a restart', async () => {
   const s = setup();
   s.router.registerDevice(DEVICE_ID, s.handler);
-  const message = msg('event', eventBody(DEVICE_ID, 1, T0));
-  await s.router.handleMessage(message);
-  assert.deepEqual(await s.router.handleMessage(message), { ok: false, category: 'duplicate' });
+  const message = dev(eventBody(DEVICE_ID, 1, T0));
+  await s.router.handleMessage('device', message);
+  assert.deepEqual(await s.router.handleMessage('device', message), { ok: false, category: 'duplicate' });
   assert.equal(s.received.events.length, 1);
   assert.equal(s.router.getStats().lastRejectedCategory, null, 'a duplicate is not reported as a problem');
 
   const restarted = setup({ dedupeEntries: JSON.parse(JSON.stringify(s.saved.dedupe)) });
   restarted.router.registerDevice(DEVICE_ID, restarted.handler);
-  assert.equal((await restarted.router.handleMessage(message)).category, 'duplicate');
+  assert.equal((await restarted.router.handleMessage('device', message)).category, 'duplicate');
   assert.equal(restarted.received.events.length, 0);
+
+  const daylog = dev(daylogBody(DEVICE_ID, { endUtcSec: T0 }));
+  await s.router.handleMessage('device', daylog);
+  assert.equal((await s.router.handleMessage('device', daylog)).category, 'duplicate');
 });
 
-test('daylogs are routed and deduplicated', async () => {
+test('malformed, unsupported, probe and misrouted messages are counted by category', async () => {
   const s = setup();
   s.router.registerDevice(DEVICE_ID, s.handler);
-  const message = msg('daylog', daylogBody(DEVICE_ID, { endUtcSec: T0 }));
-  assert.equal((await s.router.handleMessage(message)).ok, true);
-  assert.equal((await s.router.handleMessage(message)).category, 'duplicate');
-  assert.equal(s.received.daylogs.length, 1);
-});
-
-test('malformed, unsupported and probe messages are counted by category', async () => {
-  const s = setup();
-  s.router.registerDevice(DEVICE_ID, s.handler);
-  assert.equal((await s.router.handleMessage(msg('event', {}))).category, 'probe');
-  assert.equal((await s.router.handleMessage(msg('event', { data: {} }))).category, 'malformed');
-  assert.equal((await s.router.handleMessage(msg('bogus', eventBody(DEVICE_ID, 1, T0)))).category, 'malformed');
-  assert.equal((await s.router.handleMessage(msg('daylog', daylogBody(DEVICE_ID, { version: 7 })))).category, 'unsupported');
-  const stats = s.router.getStats();
-  assert.deepEqual(stats.rejected, { probe: 1, malformed: 2, unsupported: 1 });
-  assert.equal(stats.accepted, 0);
+  const category = async (slot, body) => (await s.router.handleMessage(slot, dev(body))).category;
+  assert.equal(await category('device', {}), 'probe');
+  assert.equal(await category('device', { data: {} }), 'malformed');
+  assert.equal(await category('device', 'not json'), 'malformed');
+  assert.equal(await category('device', daylogBody(DEVICE_ID, { version: 7 })), 'unsupported');
+  assert.equal(await category('device', userBody([DEVICE_ID], 'a'.repeat(24))), 'malformed', 'user info on the device webhook is not accepted');
+  assert.equal(await category('bogus', eventBody(DEVICE_ID, 1, T0)), 'malformed');
+  assert.equal((await s.router.handleMessage('device', undefined)).category, 'malformed');
+  assert.equal(s.router.getStats().accepted, 0);
+  assert.equal(s.received.events.length, 0);
 });
 
 test('rate limit holds, then recovers in the next window', async () => {
   const s = setup({ limiter: new RateLimiter({ limit: 2, windowMs: 60000 }) });
   s.router.registerDevice(DEVICE_ID, s.handler);
-  await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 3, T0)));
-  await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 4, T0 + 1)));
-  assert.equal((await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 1, T0 + 2)))).category, 'rate_limited');
+  await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 3, T0)));
+  await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 4, T0 + 1)));
+  assert.equal((await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 1, T0 + 2)))).category, 'rate_limited');
   s.advance(61);
-  assert.equal((await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 1, T0 + 2)))).ok, true);
+  assert.equal((await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 1, T0 + 2)))).ok, true);
 });
 
-test('user info discovers devices and confirms the expected rid', async () => {
+test('user info is accepted only with a one-time code from an open session', async () => {
   const s = setup();
-  const seen = [];
-  const unsubscribe = s.router.subscribe((summary) => seen.push(summary));
-  s.router.expectRid('rid-123');
-  await s.router.handleMessage(msg('user', userBody([{ deviceID: DEVICE_ID, deviceName: 'Kitchen' }, OTHER_ID], 'rid-123')));
-  assert.deepEqual(s.router.listDiscovered().map((d) => [d.id, d.name, d.via]), [[DEVICE_ID, 'Kitchen', 'user'], [OTHER_ID, null, 'user']]);
-  assert.equal(seen[0].ridMatched, true);
-  assert.equal(seen[0].deviceCount, 2);
-  assert.equal(JSON.stringify(seen).includes('example.invalid'), false);
-
-  await s.router.handleMessage(msg('user', userBody([DEVICE_ID], 'someone-else')));
-  assert.equal(seen[1].ridMatched, false);
-  unsubscribe();
-  await s.router.handleMessage(msg('user', userBody([DEVICE_ID], 'rid-123')));
-  assert.equal(seen.length, 2, 'no listener leak after unsubscribe');
+  const rid = s.router.openSession();
+  for (const wrong of ['f'.repeat(24), '', undefined, 'not-a-rid']) {
+    const result = await s.router.handleMessage('user', dev(userBody([DEVICE_ID], wrong)));
+    assert.deepEqual(result, { ok: false, category: 'unauthorized' });
+  }
+  assert.equal(s.router.getSession(rid).lastAt, null);
+  assert.equal((await s.router.handleMessage('user', dev(userBody([DEVICE_ID], rid)))).ok, true);
+  s.router.closeSession(rid);
+  assert.equal((await s.router.handleMessage('user', dev(userBody([DEVICE_ID], rid)))).category, 'unauthorized', 'a closed session no longer accepts anything');
 });
 
-test('discovery list is bounded', async () => {
-  const s = setup({ limiter: new RateLimiter({ limit: 1000 }) });
-  for (let i = 0; i < 50; i++) await s.router.handleMessage(msg('event', eventBody(`Sense_X${i}`, 10, T0)));
-  assert.equal(s.router.listDiscovered().length, 32);
-});
-
-test('key rotation: old key works until the new one has delivered', async () => {
+test('consent flow: listing first, then the confirmed share, in either order', async () => {
   const s = setup();
   s.router.registerDevice(DEVICE_ID, s.handler);
-  const pending = s.keys.beginRotation();
-  assert.equal((await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 3, T0)))).ok, true);
-  assert.equal(s.saved.promoted, 0);
-  // En ugyldig melding med den nye nøkkelen beviser ingenting.
-  await s.router.handleMessage(msg('event', { data: {} }, pending));
-  assert.equal(s.saved.promoted, 0);
-  assert.equal((await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 4, T0 + 5), pending))).ok, true);
-  assert.equal(s.saved.promoted, 1);
-  assert.equal((await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 1, T0 + 6)))).category, 'unauthorized');
+  const seen = [];
+  s.router.subscribe((summary) => seen.push(summary));
+  const rid = s.router.openSession();
+  const listing = userBody([{ deviceID: DEVICE_ID, deviceName: 'Hallway' }, { deviceID: OTHER_ID, deviceName: 'Kitchen' }, { deviceID: 'Sense_THIRD', deviceName: 'Cabin' }], rid);
+  const share = userBody([OTHER_ID], rid);
+
+  await s.router.handleMessage('user', dev(listing));
+  let session = s.router.getSession(rid);
+  assert.equal(session.confirmed, false, 'a listing of the account is not a share');
+  assert.equal(session.devices.length, 3);
+
+  await s.router.handleMessage('user', dev(share));
+  session = s.router.getSession(rid);
+  assert.equal(session.confirmed, true);
+  assert.deepEqual(session.devices, [{ id: OTHER_ID, name: 'Kitchen', paired: false }], 'only the shared device, with the name from the listing');
+  assert.deepEqual(seen.map((x) => x.confirmed), [false, true]);
+  assert.equal(JSON.stringify(seen).includes('example.invalid'), false);
+
+  // Kommer listingen etter bekreftelsen, skal den ikke oppheve den.
+  await s.router.handleMessage('user', dev(listing));
+  assert.equal(s.router.getSession(rid).confirmed, true);
+  assert.deepEqual(s.router.getSession(rid).devices.map((d) => d.id), [OTHER_ID]);
+});
+
+test('a session marks devices that are already paired', async () => {
+  const s = setup();
+  s.router.registerDevice(DEVICE_ID, s.handler);
+  const rid = s.router.openSession();
+  await s.router.handleMessage('user', dev(userBody([DEVICE_ID, OTHER_ID], rid)));
+  assert.deepEqual(s.router.getSession(rid).devices.map((d) => [d.id, d.paired]), [[DEVICE_ID, true], [OTHER_ID, false]]);
+});
+
+test('sessions expire, are bounded, and report changes', async () => {
+  const s = setup();
+  const first = s.router.openSession();
+  assert.deepEqual(s.router.activeRids(), [first]);
+  s.advance(SESSION_TTL_MS / 1000 + 1);
+  assert.deepEqual(s.router.activeRids(), []);
+  assert.equal(s.router.getSession(first), null);
+  assert.equal((await s.router.handleMessage('user', dev(userBody([DEVICE_ID], first)))).category, 'unauthorized');
+  const rids = [];
+  for (let i = 0; i < 7; i++) rids.push(s.router.openSession());
+  assert.equal(s.router.activeRids().length, 4);
+  assert.equal(s.router.getSession(rids[0]), null, 'the oldest session is dropped first');
+  assert.ok(s.saved.sessionChanges >= 8);
+  assert.equal(new Set(rids).size, 7);
+});
+
+test('listeners: no leak after unsubscribe, a failing one does not break routing', async () => {
+  const s = setup();
+  s.router.registerDevice(DEVICE_ID, s.handler);
+  const seen = [];
+  s.router.subscribe(() => { throw new Error('boom'); });
+  const unsubscribe = s.router.subscribe((summary) => seen.push(summary));
+  await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 24, T0)));
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].test, true);
+  unsubscribe();
+  await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 3, T0 + 1)));
+  assert.equal(seen.length, 1);
 });
 
 test('a failing device handler does not break the router', async () => {
   const s = setup();
   s.router.registerDevice(DEVICE_ID, { onSaferaEvent: async () => { throw new Error('boom'); }, onSaferaDaylog: async () => {} });
-  assert.equal((await s.router.handleMessage(msg('event', eventBody(DEVICE_ID, 1, T0)))).ok, true);
+  assert.equal((await s.router.handleMessage('device', dev(eventBody(DEVICE_ID, 1, T0)))).ok, true);
 });
 
 test('unregister only removes the handler that registered', () => {
   const s = setup();
-  const other = { onSaferaEvent: async () => {} };
   s.router.registerDevice(DEVICE_ID, s.handler);
-  s.router.unregisterDevice(DEVICE_ID, other);
-  assert.equal(s.router.getStats().pairedDevices, 1);
+  s.router.unregisterDevice(DEVICE_ID, { onSaferaEvent: async () => {} });
+  assert.deepEqual(s.router.pairedIds(), [DEVICE_ID]);
   s.router.unregisterDevice(DEVICE_ID, s.handler);
-  assert.equal(s.router.getStats().pairedDevices, 0);
+  assert.deepEqual(s.router.pairedIds(), []);
+});
+
+test('shape summary holds field names and types, never values', async () => {
+  const s = setup();
+  s.router.registerDevice(DEVICE_ID, s.handler);
+  const rid = s.router.openSession();
+  await s.router.handleMessage('device', dev(daylogBody(DEVICE_ID, { endUtcSec: T0 })));
+  await s.router.handleMessage('user', dev(userBody([{ deviceID: OTHER_ID, deviceName: 'Kitchen' }], rid)));
+  const { shapes } = s.router.getStats();
+  assert.deepEqual(shapes.device, { data: { id: 'string(12)', daylog: { type: 'string(6)', data: { length: 512, of: 'number' } } } });
+  assert.equal(shapes.user.data.email, 'string(25)');
+  assert.deepEqual(shapes.user.data.devices, { length: 1, of: { deviceID: 'string(12)', deviceName: 'string(7)' } });
+  const text = JSON.stringify(shapes);
+  for (const value of [DEVICE_ID, OTHER_ID, 'Kitchen', 'synthetic@example.invalid', rid]) assert.equal(text.includes(value), false);
+  assert.equal(describeShape('{"data":"x"}'), 'string(12)');
+  assert.equal(describeShape({ data: '{"id":1}' }).data, 'string(8)', 'a JSON string inside data is visible as such');
+});
+
+// ------------------------------------------------------------- WebhookManager
+
+function manager({ fail = () => false } = {}) {
+  const calls = [];
+  const live = new Set();
+  const messages = [];
+  const m = new WebhookManager({
+    createWebhook: async (id, secret, data) => {
+      if (fail(id)) throw new Error('offline');
+      assert.equal([...live].some((w) => w.id === id), false, 'never two registrations for the same webhook');
+      const webhook = { id, secret, data, on(event, fn) { this.handler = fn; }, async unregister() { live.delete(this); calls.push(['unregister', id]); } };
+      live.add(webhook);
+      calls.push(['create', id, data.$keys.slice()]);
+      return webhook;
+    },
+    onMessage: (slot, message) => messages.push([slot, message]),
+  });
+  m.configure({ device: { id: 'dev', secret: 's1' }, user: { id: 'usr', secret: 's2' } });
+  return { m, calls, live, messages };
+}
+
+test('webhooks: nothing is registered without keys', async () => {
+  const { m, calls } = manager();
+  await m.sync();
+  assert.deepEqual(calls, []);
+  assert.equal(m.isHealthy(), true);
+  assert.equal(m.getStatus().problem, null);
+});
+
+test('webhooks: registers the wanted keys and routes messages by slot', async () => {
+  const { m, calls, live, messages } = manager();
+  m.setKeys('device', ['b', 'a', 'a', '', null]);
+  await m.sync();
+  assert.deepEqual(calls, [['create', 'dev', ['a', 'b']]]);
+  assert.equal(m.isRegisteredFor('device', 'a'), true);
+  assert.equal(m.isRegisteredFor('device', 'c'), false);
+  assert.equal(m.isRegisteredFor('user', 'a'), false);
+  [...live][0].handler({ body: 1 });
+  assert.deepEqual(messages, [['device', { body: 1 }]]);
+});
+
+test('webhooks: an unchanged key set causes no traffic, a changed one replaces the registration', async () => {
+  const { m, calls, live } = manager();
+  m.setKeys('device', ['a']);
+  await m.sync();
+  m.setKeys('device', ['a']);
+  await m.sync();
+  await m.sync();
+  assert.equal(calls.length, 1);
+  m.setKeys('device', ['a', 'b']);
+  m.setKeys('user', ['rid1']);
+  await m.sync();
+  assert.deepEqual(calls.slice(1), [['unregister', 'dev'], ['create', 'dev', ['a', 'b']], ['create', 'usr', ['rid1']]]);
+  assert.equal(live.size, 2);
+});
+
+test('webhooks: concurrent syncs are serialised', async () => {
+  const { m, calls, live } = manager();
+  m.setKeys('device', ['a']);
+  const first = m.sync();
+  m.setKeys('device', ['a', 'b']);
+  const second = m.sync();
+  m.setKeys('device', ['c']);
+  await Promise.all([first, second, m.sync()]);
+  assert.equal(live.size, 1);
+  assert.deepEqual([...live][0].data.$keys, ['c']);
+  assert.equal(calls.filter((c) => c[0] === 'create').length - calls.filter((c) => c[0] === 'unregister').length, 1);
+});
+
+test('webhooks: removing the last key unregisters', async () => {
+  const { m, live } = manager();
+  m.setKeys('user', ['rid1']);
+  await m.sync();
+  m.setKeys('user', []);
+  await m.sync();
+  assert.equal(live.size, 0);
+  assert.equal(m.isHealthy(), true);
+});
+
+test('webhooks: a failed registration is reported and retried on the next sync', async () => {
+  let down = true;
+  const { m, live } = manager({ fail: () => down });
+  m.setKeys('device', ['a']);
+  await m.sync();
+  assert.equal(m.getStatus().problem, 'registration_failed');
+  assert.equal(m.isHealthy(), false);
+  assert.equal(m.isRegisteredFor('device', 'a'), false);
+  down = false;
+  await m.sync();
+  assert.equal(m.getStatus().problem, null);
+  assert.equal(live.size, 1);
+});
+
+test('webhooks: missing configuration is a distinct problem', async () => {
+  const { m, calls } = manager();
+  m.configure({ device: { id: 'dev', secret: 's1' }, user: null });
+  m.setKeys('device', ['a']);
+  m.setKeys('user', ['rid1']);
+  await m.sync();
+  assert.equal(m.isConfigured(), false);
+  assert.equal(m.getStatus().problem, 'not_configured');
+  assert.deepEqual(calls, [['create', 'dev', ['a']]]);
+});
+
+test('webhooks: stop unregisters everything and stays stopped', async () => {
+  const { m, live } = manager();
+  m.setKeys('device', ['a']);
+  m.setKeys('user', ['rid1']);
+  await m.sync();
+  assert.equal(live.size, 2);
+  await m.stop();
+  assert.equal(live.size, 0);
+  await m.sync();
+  assert.equal(live.size, 0);
 });

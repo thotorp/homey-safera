@@ -7,7 +7,6 @@ const { crc16ccitt, RECORD_LENGTH } = require('../../lib/cloud/daylog');
 
 const DEVICE_ID = 'Sense_TEST01';
 const OTHER_ID = 'Sense_TEST02';
-const KEY = 'test-route-key-0123456789';
 
 /**
  * @param {object} [o]
@@ -70,4 +69,4 @@ function userBody(devices, rid = '') {
   };
 }
 
-module.exports = { DEVICE_ID, OTHER_ID, KEY, buildDaylog, daylogBody, eventBody, userBody };
+module.exports = { DEVICE_ID, OTHER_ID, buildDaylog, daylogBody, eventBody, userBody };

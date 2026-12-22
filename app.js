@@ -2,57 +2,71 @@
 
 const Homey = require('homey');
 const { EventRouter } = require('./lib/services/event-router');
-const { KeyRing, buildWebhookUrls, PRIVACY_URL, TERMS_URL, SAFERA_CLOUD_URL } = require('./lib/cloud/setup');
+const { WebhookManager } = require('./lib/services/webhook-manager');
+const { buildActivationLink, validCredential } = require('./lib/cloud/setup');
 const { resolveAlarm, resolveCooking, resolveBattery } = require('./lib/normalized/capabilities');
 const { isFresherThan, MINUTE, HOUR } = require('./lib/normalized/freshness');
 
-const SETTING_KEYS = 'route_keys';
 const SETTING_DEDUPE = 'dedupe';
 const DEDUPE_SAVE_DELAY_MS = 5000;
+// Ved oppstart melder alle enhetene seg nesten samtidig. Vi venter et øyeblikk og registrerer én gang.
+const SYNC_DELAY_MS = 500;
+const DRIVER_ID = 'safera-cloud';
+
+// Navnene appen leter etter, i env.json, i appinnstillingene (med små bokstaver) og i lib/local-config.js.
+const CONFIG_KEYS = [
+  'WEBHOOK_DEVICE_ID', 'WEBHOOK_DEVICE_SECRET',
+  'WEBHOOK_USER_ID', 'WEBHOOK_USER_SECRET',
+  'SAFERA_SID', 'SAFERA_TOKEN',
+];
 
 class SaferaApp extends Homey.App {
   async onInit() {
     // Navnene logges, aldri verdiene. En tom env er da synlig med en gang.
     this.log('Env keys present:', Object.keys(this.homey.env || {}).join(', ') || '(none)');
 
-    this.keys = new KeyRing(this.homey.settings.get(SETTING_KEYS) || {});
-    this.saveKeys();
-
     this.router = new EventRouter({
       clock: () => Date.now(),
-      keys: this.keys,
       logger: { log: (...args) => this.log(...args), error: (...args) => this.error(...args) },
       dedupeEntries: this.homey.settings.get(SETTING_DEDUPE) || [],
       onDedupeChanged: () => this.scheduleDedupeSave(),
-      onKeyPromoted: () => {
-        this.saveKeys();
-        this.log('New route key confirmed by an incoming message; the old key is retired');
-      },
+      onSessionsChanged: () => this.scheduleSync(),
     });
 
-    this.webhook = null;
-    this.webhookError = null;
-    this.homeyId = null;
-    await this.registerWebhook();
+    this.webhooks = new WebhookManager({
+      createWebhook: (id, secret, data) => this.homey.cloud.createWebhook(id, secret, data),
+      onMessage: (slot, message) => {
+        this.router.handleMessage(slot, message).catch((err) => this.error('Webhook handling failed:', err.message));
+      },
+      logger: { log: (...args) => this.log(...args), error: (...args) => this.error(...args) },
+    });
+
+    this.syncPending = false;
+    this.loadConfig();
     this.registerFlowCards();
+    await this.syncWebhooks();
   }
 
   async onUninit() {
+    if (this.syncTimer) {
+      this.homey.clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
     if (this.dedupeTimer) {
       this.homey.clearTimeout(this.dedupeTimer);
       this.dedupeTimer = null;
       this.homey.settings.set(SETTING_DEDUPE, this.router.dedupe.toJSON());
     }
-    await this.unregisterWebhook();
+    await this.webhooks.stop();
   }
 
   // ------------------------------------------------------------- oppsett
 
   /**
-   * Webhook-id og hemmelighet kommer fra env.json. På noen fastvarer leveres ikke env ved
+   * Konfigurasjonen kommer fra env.json. På noen fastvarer leveres ikke env ved
    * `homey app run --remote`, så appinnstillingene og en lokal fil er reserver.
    */
-  getWebhookCredentials() {
+  loadConfig() {
     const pick = (value) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : null);
     let local = {};
     try {
@@ -61,55 +75,87 @@ class SaferaApp extends Homey.App {
       local = {};
     }
     const env = this.homey.env || {};
-    const id = pick(env.WEBHOOK_ID) || pick(this.homey.settings.get('webhook_id')) || pick(local.WEBHOOK_ID);
-    const secret = pick(env.WEBHOOK_SECRET) || pick(this.homey.settings.get('webhook_secret')) || pick(local.WEBHOOK_SECRET);
-    return id && secret ? { id, secret } : null;
+    const config = {};
+    for (const key of CONFIG_KEYS) {
+      config[key] = pick(env[key]) || pick(this.homey.settings.get(key.toLowerCase())) || pick(local[key]);
+    }
+    const pair = (id, secret) => (config[id] && config[secret] ? { id: config[id], secret: config[secret] } : null);
+    this.webhooks.configure({
+      device: pair('WEBHOOK_DEVICE_ID', 'WEBHOOK_DEVICE_SECRET'),
+      user: pair('WEBHOOK_USER_ID', 'WEBHOOK_USER_SECRET'),
+    });
+    this.partner = validCredential(config.SAFERA_SID) && validCredential(config.SAFERA_TOKEN)
+      ? { sid: config.SAFERA_SID, token: config.SAFERA_TOKEN }
+      : null;
+    const missing = CONFIG_KEYS.filter((key) => !config[key]);
+    if (missing.length > 0) this.error('Missing configuration:', missing.join(', '));
   }
 
-  async registerWebhook() {
-    await this.unregisterWebhook();
-    const credentials = this.getWebhookCredentials();
-    if (!credentials) {
-      this.webhookError = 'not_configured';
-      this.error('No Homey webhook id/secret available; incoming Safera messages cannot be received');
-      return false;
+  /** Er appen satt opp slik at en bruker kan logge inn hos Safera og dele en enhet? */
+  isReady() {
+    return this.webhooks.isConfigured() && this.partner !== null;
+  }
+
+  /** @returns {?string} en feilkode, eller null når alt er i orden */
+  getProblem() {
+    if (!this.isReady()) return 'not_configured';
+    return this.webhooks.getStatus().problem;
+  }
+
+  // ------------------------------------------------------------- webhook
+
+  scheduleSync() {
+    this.syncPending = true;
+    if (this.syncTimer) return;
+    this.syncTimer = this.homey.setTimeout(() => {
+      this.syncTimer = null;
+      this.syncWebhooks().catch((err) => this.error('Webhook sync failed:', err.message));
+    }, SYNC_DELAY_MS);
+  }
+
+  /** Registrerer nøyaktig de serienumrene og engangskodene vi skal motta for akkurat nå. */
+  async syncWebhooks() {
+    this.syncPending = true;
+    if (this.syncTimer) {
+      this.homey.clearTimeout(this.syncTimer);
+      this.syncTimer = null;
     }
+    this.webhooks.setKeys('device', this.router.pairedIds());
+    this.webhooks.setKeys('user', this.router.activeRids());
+    await this.webhooks.sync();
+    // En ny endring kan ha kommet mens vi ventet. Da er vi ikke ferdige ennå.
+    if (this.syncTimer) return;
+    this.syncPending = false;
+    await this.updateDevices();
+  }
+
+  async updateDevices() {
+    let devices = [];
     try {
-      this.homeyId = await this.homey.cloud.getHomeyId();
-      // Rutingen skjer med ?homey=<id> i adressen, så data-objektet er tomt.
-      this.webhook = await this.homey.cloud.createWebhook(credentials.id, credentials.secret, {});
-      this.webhookId = credentials.id;
-      this.webhook.on('message', (args) => {
-        this.router.handleMessage(args).catch((err) => this.error('Webhook handling failed:', err.message));
-      });
-      this.webhookError = null;
-      this.log('Webhook registered');
-      return true;
+      devices = this.homey.drivers.getDriver(DRIVER_ID).getDevices();
     } catch (err) {
-      this.webhook = null;
-      this.webhookError = 'registration_failed';
-      this.error('Webhook registration failed:', err.message);
-      return false;
+      return; // Driveren er ikke klar ennå. Enhetene oppdaterer seg selv når de starter.
+    }
+    for (const device of devices) {
+      if (typeof device.updateAvailability === 'function') await device.updateAvailability();
     }
   }
 
-  async unregisterWebhook() {
-    if (!this.webhook) return;
-    const webhook = this.webhook;
-    this.webhook = null;
-    try {
-      await webhook.unregister();
-    } catch (err) {
-      this.error('Webhook unregister failed:', err.message);
-    }
+  /**
+   * @returns {'listening'|'pending'|'not_configured'|'registration_failed'}
+   */
+  listeningState(deviceId) {
+    if (!this.webhooks.isConfigured()) return 'not_configured';
+    if (this.webhooks.isRegisteredFor('device', deviceId)) return 'listening';
+    if (this.syncPending) return 'pending';
+    return 'registration_failed';
   }
 
-  isWebhookRegistered() {
-    return this.webhook !== null;
-  }
-
-  saveKeys() {
-    this.homey.settings.set(SETTING_KEYS, this.keys.toJSON());
+  /** Leser konfigurasjonen på nytt og prøver å registrere. Brukes fra reparasjon. */
+  async retry() {
+    this.loadConfig();
+    await this.syncWebhooks();
+    return { ok: this.getProblem() === null, problem: this.getProblem() };
   }
 
   scheduleDedupeSave() {
@@ -120,34 +166,28 @@ class SaferaApp extends Homey.App {
     }, DEDUPE_SAVE_DELAY_MS);
   }
 
+  // ------------------------------------------------------------- innlogging hos Safera
+
   /**
-   * Det paring og reparasjon trenger for å vise oppsettet.
-   * @param {{pending?: boolean}} [options] pending gir adressene for en ny, ubekreftet nøkkel
+   * Åpner en økt og lager lenken til Saferas innloggings- og samtykkeside.
+   * Homey må lytte etter engangskoden FØR brukeren sendes dit, ellers går Saferas svar tapt.
+   * @returns {Promise<{rid: string, url: string}>}
    */
-  getSetupInfo({ pending = false } = {}) {
-    const key = pending && this.keys.pending ? this.keys.pending : this.keys.current;
-    const urls = this.isWebhookRegistered()
-      ? buildWebhookUrls({ webhookId: this.webhookId, homeyId: this.homeyId, key })
-      : null;
-    return {
-      configured: urls !== null,
-      problem: this.webhookError,
-      urls,
-      rotationPending: this.keys.pending !== null,
-      privacyUrl: PRIVACY_URL,
-      termsUrl: TERMS_URL,
-      saferaCloudUrl: SAFERA_CLOUD_URL,
-    };
+  async startActivation() {
+    if (!this.isReady()) throw new Error('not_configured');
+    const rid = this.router.openSession();
+    try {
+      await this.syncWebhooks();
+      if (!this.webhooks.isRegisteredFor('user', rid)) throw new Error('webhook_failed');
+      return { rid, url: buildActivationLink({ sid: this.partner.sid, token: this.partner.token, rid }) };
+    } catch (err) {
+      this.router.closeSession(rid);
+      throw err;
+    }
   }
 
-  beginKeyRotation() {
-    this.keys.beginRotation();
-    this.saveKeys();
-    return this.getSetupInfo({ pending: true });
-  }
-
-  cancelKeyRotation() {
-    if (this.keys.cancelRotation()) this.saveKeys();
+  endActivation(rid) {
+    if (rid) this.router.closeSession(rid);
   }
 
   // ------------------------------------------------------------- Flow
@@ -188,3 +228,4 @@ class SaferaApp extends Homey.App {
 }
 
 module.exports = SaferaApp;
+module.exports.CONFIG_KEYS = CONFIG_KEYS;

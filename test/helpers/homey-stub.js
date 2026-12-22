@@ -94,13 +94,21 @@ function createHomey({ env = {}, settings = {}, webhookFails = false } = {}) {
       async getHomeyId() { return 'homey-test-id'; },
       async createWebhook(id, secret, data) {
         if (webhookFails) throw new Error('offline');
+        if (homey.webhooks.some((w) => w.id === id && !w.unregistered)) throw new Error('webhook already registered');
         const webhook = {
-          id, secret, data, handlers: {}, unregistered: false,
+          id, secret, data: JSON.parse(JSON.stringify(data)), handlers: {}, unregistered: false,
           on(event, fn) { this.handlers[event] = fn; },
           async unregister() { this.unregistered = true; },
         };
         homey.webhooks.push(webhook);
         return webhook;
+      },
+    },
+    drivers: {
+      registry: {},
+      getDriver(id) {
+        if (!this.registry[id]) throw new Error('driver not ready');
+        return this.registry[id];
       },
     },
     flow: {
@@ -119,6 +127,18 @@ function createHomey({ env = {}, settings = {}, webhookFails = false } = {}) {
   return homey;
 }
 
+/** Kjører ventende tidsur og lar påbegynt arbeid bli ferdig. */
+async function flush(homey) {
+  for (let round = 0; round < 6; round++) {
+    for (const handle of Array.from(homey.timers.timeouts)) {
+      homey.timers.timeouts.delete(handle);
+      handle.fn();
+    }
+    if (homey.app && homey.app.webhooks) await homey.app.webhooks.queue;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 /** En falsk paringsøkt: samler handlerne slik at testene kan kalle dem direkte. */
 function createSession() {
   const handlers = {};
@@ -132,4 +152,4 @@ function createSession() {
   };
 }
 
-module.exports = { stub, createHomey, createSession };
+module.exports = { stub, createHomey, createSession, flush };

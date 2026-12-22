@@ -1,7 +1,7 @@
 'use strict';
 
 const Homey = require('homey');
-const { buildActivationLink, generateRid, maskId, maskUrl } = require('../../lib/cloud/setup');
+const { maskId } = require('../../lib/cloud/setup');
 const { buildDiagnostics } = require('../../lib/services/diagnostics');
 const { dataQuality, isLinkHealthy } = require('../../lib/normalized/capabilities');
 
@@ -38,61 +38,67 @@ class SaferaDriver extends Homey.Driver {
     return new Error(text && text !== key ? text : this.homey.__('errors.unexpected'));
   }
 
-  activationLink({ sid, token }) {
-    const rid = generateRid();
-    let url;
-    try {
-      url = buildActivationLink({ sid, token, rid });
-    } catch (err) {
-      throw this.userError(err.message === 'invalid_sid' || err.message === 'invalid_token' ? err.message : 'unexpected');
-    }
-    this.homey.app.router.expectRid(rid);
-    // SID og token brukes bare til lenken. De lagres ikke og logges ikke.
-    return { url };
+  /**
+   * Felles for paring og reparasjon: én innlogging hos Safera om gangen per økt.
+   * Starter man på nytt, lukkes den forrige, slik at gamle engangskoder ikke blir liggende.
+   */
+  createSignIn() {
+    const { app } = this.homey;
+    let rid = null;
+    return {
+      start: async () => {
+        app.endActivation(rid);
+        rid = null;
+        let result;
+        try {
+          result = await app.startActivation();
+        } catch (err) {
+          throw this.userError(err.message);
+        }
+        rid = result.rid;
+        return { url: result.url };
+      },
+      /** @returns {{state: 'idle'|'waiting'|'listed'|'confirmed'|'expired', devices: Array}} */
+      status: () => {
+        if (rid === null) return { state: 'idle', devices: [] };
+        const session = app.router.getSession(rid);
+        if (!session) return { state: 'expired', devices: [] };
+        if (session.lastAt === null) return { state: 'waiting', devices: [] };
+        return { state: session.confirmed ? 'confirmed' : 'listed', devices: session.devices };
+      },
+      close: () => {
+        app.endActivation(rid);
+        rid = null;
+      },
+    };
   }
 
   // ------------------------------------------------------------- paring
 
   async onPair(session) {
     const { app } = this.homey;
-    const seen = { lastAt: null, lastType: null, userInfoAt: null, ridMatched: false };
-    const unsubscribe = app.router.subscribe((summary) => {
-      seen.lastAt = summary.at;
-      seen.lastType = summary.type;
-      if (summary.type === 'user') {
-        seen.userInfoAt = summary.at;
-        seen.ridMatched = seen.ridMatched || Boolean(summary.ridMatched);
-      }
-    });
+    const signIn = this.createSignIn();
 
-    session.setHandler('get_setup', async () => app.getSetupInfo());
-    session.setHandler('retry_webhook', async () => {
-      await app.registerWebhook();
-      return app.getSetupInfo();
+    session.setHandler('get_setup', async () => ({ ready: app.isReady(), problem: app.getProblem() }));
+    session.setHandler('retry', async () => {
+      await app.retry();
+      return { ready: app.isReady(), problem: app.getProblem() };
     });
-    session.setHandler('activation_link', async (data) => this.activationLink(data || {}));
+    session.setHandler('start_sign_in', async () => signIn.start());
     session.setHandler('get_status', async () => {
-      const stats = app.router.getStats();
-      return {
-        messageAt: seen.lastAt,
-        messageType: seen.lastType,
-        userInfoAt: seen.userInfoAt,
-        ridMatched: seen.ridMatched,
-        discovered: stats.discoveredDevices,
-        lastRejectedCategory: stats.lastRejectedCategory,
-        lastRejectedAt: stats.lastRejectedAt,
-      };
+      const status = signIn.status();
+      return { state: status.state, available: status.devices.filter((device) => !device.paired).length, total: status.devices.length };
     });
     // Må registreres uttrykkelig når paringen starter i en egen visning.
     session.setHandler('list_devices', async () => {
-      const devices = app.router.listDiscovered().map((found) => ({
-        name: found.name || `Safera ${maskId(found.id)}`,
-        data: { id: found.id },
-      }));
+      // Bare enheter Safera selv har listet for denne innloggingen. Ingen id-er tastes inn eller gjettes.
+      const devices = signIn.status().devices
+        .filter((device) => !device.paired)
+        .map((device) => ({ name: device.name || `Safera ${maskId(device.id)}`, data: { id: device.id } }));
       if (devices.length === 0) throw this.userError('no_devices_found');
       return devices;
     });
-    session.setHandler('disconnect', async () => unsubscribe());
+    session.setHandler('disconnect', async () => signIn.close());
   }
 
   // ------------------------------------------------------------- reparasjon
@@ -101,18 +107,17 @@ class SaferaDriver extends Homey.Driver {
     const { app } = this.homey;
     const deviceId = device.getData().id;
     // Alt her er midlertidig og hører til denne ene reparasjonsøkten.
-    const seen = { ownAt: null, ownType: null, ownTest: false, otherAt: null, userInfoAt: null };
-    let rotationStartedHere = false;
+    const seen = { ownAt: null, ownType: null, ownTest: false, otherAt: null };
+    const signIn = this.createSignIn();
 
     const unsubscribe = app.router.subscribe((summary) => {
-      if (summary.type === 'user') {
-        seen.userInfoAt = summary.at;
-      } else if (summary.deviceId === deviceId) {
+      if (summary.type === 'user') return;
+      if (summary.deviceId === deviceId) {
         seen.ownAt = summary.at;
         seen.ownType = summary.type;
         seen.ownTest = Boolean(summary.test);
       } else {
-        // Riktig nøkkel, men en annen enhet. Det beviser ikke at DENNE enheten virker.
+        // En annen komfyrvakt på samme Homey. Det beviser ikke at DENNE virker.
         seen.otherAt = summary.at;
       }
     });
@@ -125,53 +130,38 @@ class SaferaDriver extends Homey.Driver {
       return {
         name: device.getName(),
         id: maskId(deviceId),
-        webhookRegistered: app.isWebhookRegistered(),
-        problem: app.webhookError,
+        listening: app.listeningState(deviceId),
         linkHealthy: isLinkHealthy(state, now),
         lastReceivedAt: state.lastReceivedAt,
         lastEventAt: state.lastEvent ? state.lastEvent.observedAt : null,
         lastEventName: state.lastEvent ? state.lastEvent.name : null,
         lastSampleAt: latest ? latest.observedAt : null,
         quality: dataQuality(state, now),
-        airQuality: Boolean(state.daylog && state.daylog.hasAirQuality),
-        powerUnit: state.daylog ? Boolean(state.daylog.pcuPaired) : null,
         lastRejectedCategory: stats.lastRejectedCategory,
         lastRejectedAt: stats.lastRejectedAt,
-        rotationPending: app.keys.pending !== null,
         now,
       };
     });
 
-    session.setHandler('get_status', async () => ({ ...seen, rotationPending: app.keys.pending !== null, now: Date.now() }));
-
-    session.setHandler('get_setup', async ({ pending } = {}) => {
-      const info = app.getSetupInfo({ pending: Boolean(pending) });
-      return { ...info, masked: info.urls ? { event: maskUrl(info.urls.event) } : null };
+    session.setHandler('get_status', async () => {
+      const status = signIn.status();
+      return {
+        ...seen,
+        signIn: status.state,
+        // Delingen gjelder bare som reparert når DENNE enheten er med. En annen komfyrvakt teller ikke.
+        includesThisDevice: status.devices.some((entry) => entry.id === deviceId),
+        now: Date.now(),
+      };
     });
 
-    session.setHandler('retry_webhook', async () => {
-      const ok = await app.registerWebhook();
-      for (const other of this.getDevices()) await other.updateAvailability();
-      return { ok, problem: app.webhookError };
-    });
-
-    session.setHandler('activation_link', async (data) => this.activationLink(data || {}));
-
-    // Ny nøkkel lages ved siden av den gamle. Den gamle virker til Safera har levert med den nye.
-    session.setHandler('begin_rotation', async () => {
-      if (app.keys.pending === null) rotationStartedHere = true;
-      return app.beginKeyRotation();
-    });
-    session.setHandler('cancel_rotation', async () => {
-      app.cancelKeyRotation();
-      rotationStartedHere = false;
-      return true;
-    });
+    session.setHandler('retry', async () => app.retry());
+    session.setHandler('start_sign_in', async () => signIn.start());
 
     session.setHandler('get_diagnostics', async () => JSON.stringify(buildDiagnostics({
       appVersion: this.homey.manifest.version,
-      webhookRegistered: app.isWebhookRegistered(),
-      keyRotationPending: app.keys.pending !== null,
+      ready: app.isReady(),
+      webhooks: app.webhooks.getStatus(),
+      listening: app.listeningState(deviceId),
       stats: app.router.getStats(),
       deviceId,
       state: device.state,
@@ -180,9 +170,7 @@ class SaferaDriver extends Homey.Driver {
 
     session.setHandler('disconnect', async () => {
       unsubscribe();
-      // Et nøkkelbytte som ble startet her og aldri bekreftet, blir stående som ventende.
-      // Den gamle nøkkelen gjelder fortsatt, så ingenting er ødelagt.
-      if (rotationStartedHere) this.log('Repair closed with a key rotation still pending');
+      signIn.close();
     });
   }
 }

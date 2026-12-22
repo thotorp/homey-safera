@@ -239,8 +239,8 @@ test('diagnostics contain no identifiers, keys or measurements', () => {
   let state = applyEvent(createState(), ev(1, T0)).state;
   state = applyDaylog(state, log({ endUtcSec: T0 + 100 }, T0 + 160)).state;
   const report = buildDiagnostics({
-    appVersion: '0.1.0', webhookRegistered: true, keyRotationPending: false,
-    stats: { accepted: 2, rejected: { unauthorized: 1 }, lastAcceptedAt: T0 * 1000, lastAcceptedType: 'event', lastUserInfoAt: null, lastRejectedAt: null, lastRejectedCategory: null, pairedDevices: 1 },
+    appVersion: '0.1.0', ready: true, webhooks: { configured: true, problem: null }, listening: 'listening',
+    stats: { accepted: 2, rejected: { unauthorized: 1 }, lastAcceptedAt: T0 * 1000, lastAcceptedType: 'event', lastUserInfoAt: null, lastRejectedAt: null, lastRejectedCategory: null, pairedDevices: 1, shapes: { device: null, user: null } },
     deviceId: DEVICE_ID, state, now: (T0 + 200) * 1000,
   });
   const text = JSON.stringify(report);

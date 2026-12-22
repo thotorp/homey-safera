@@ -25,6 +25,8 @@ class SaferaDevice extends Homey.Device {
 
     await this.ensureCapabilities();
     this.homey.app.router.registerDevice(this.deviceId, this);
+    // Homey må be webhook-tjenesten om meldinger for akkurat dette serienummeret.
+    this.homey.app.scheduleSync();
     await this.refresh({ startup: true });
 
     // Tiden går også når ingenting kommer inn: ferske data blir forsinket, og til slutt gamle.
@@ -46,7 +48,12 @@ class SaferaDevice extends Homey.Device {
       this.homey.clearInterval(this.refreshTimer);
       this.refreshTimer = null;
     }
-    if (this.homey.app.router) this.homey.app.router.unregisterDevice(this.deviceId, this);
+    const { app } = this.homey;
+    if (app.router) {
+      app.router.unregisterDevice(this.deviceId, this);
+      // Slutt å motta for et serienummer som ikke lenger finnes her.
+      app.scheduleSync();
+    }
   }
 
   // ------------------------------------------------------------- fra ruteren
@@ -127,11 +134,13 @@ class SaferaDevice extends Homey.Device {
    * er ikke en feil, og gamle data vises som gamle i stedet.
    */
   async updateAvailability() {
-    const { app } = this.homey;
-    if (app.isWebhookRegistered()) {
+    const listening = this.homey.app.listeningState(this.deviceId);
+    // Mens registreringen pågår vet vi ikke svaret ennå. Da lar vi enheten stå som den er.
+    if (listening === 'pending') return;
+    if (listening === 'listening') {
       if (!this.getAvailable()) await this.setAvailable().catch(() => {});
     } else {
-      const key = app.webhookError === 'not_configured' ? 'errors.webhook_not_configured' : 'errors.webhook_failed';
+      const key = listening === 'not_configured' ? 'errors.not_configured' : 'errors.webhook_failed';
       await this.setUnavailable(this.homey.__(key)).catch(() => {});
     }
   }

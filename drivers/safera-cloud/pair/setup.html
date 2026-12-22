@@ -4,11 +4,7 @@
   .sf-text { margin: 0 0 12px; line-height: 1.45; }
   .sf-list { margin: 0 0 12px; padding-left: 20px; line-height: 1.45; }
   .sf-list li { margin-bottom: 6px; }
-  .sf-num { font-weight: 600; margin: 16px 0 6px; }
-  .sf-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-  .sf-row input { flex: 1; min-width: 0; font-size: 12px; }
-  .sf-row button { flex: none; width: auto; padding: 0 12px; }
-  .sf-note { font-size: 13px; opacity: 0.75; margin: 4px 0 12px; line-height: 1.4; }
+  .sf-note { font-size: 13px; opacity: 0.75; margin: 4px 0 14px; line-height: 1.4; }
   .sf-status { margin: 14px 0; padding: 10px 12px; border-radius: 8px; background: rgba(127, 127, 127, 0.12); line-height: 1.4; }
   .sf-status.sf-ok { background: rgba(46, 160, 67, 0.18); }
   .sf-status.sf-bad { background: rgba(218, 54, 51, 0.16); }
@@ -25,60 +21,24 @@
       <li data-i18n="pair.welcome_safety"></li>
     </ul>
     <p class="sf-note" data-i18n="pair.welcome_need"></p>
-    <button class="homey-button-primary-full" id="sf-start" data-i18n="pair.start"></button>
+    <button class="homey-button-primary-full" id="sf-signin" data-i18n="pair.sign_in"></button>
   </section>
 
   <section class="sf-step" data-step="blocked">
-    <h1 class="homey-title" data-i18n="pair.not_configured_title"></h1>
-    <p class="sf-text" data-i18n="pair.not_configured_text"></p>
+    <h1 class="homey-title" data-i18n="pair.not_ready_title"></h1>
+    <p class="sf-text" id="sf-blocked-text"></p>
     <button class="homey-button-primary-full" id="sf-retry" data-i18n="common.try_again"></button>
-  </section>
-
-  <section class="sf-step" data-step="api">
-    <h1 class="homey-title" data-i18n="pair.api_title"></h1>
-    <p class="sf-num">1</p>
-    <p class="sf-text" data-i18n="pair.api_step1"></p>
-    <button class="homey-button-secondary-full" id="sf-open" data-i18n="pair.open_safera"></button>
-    <p class="sf-num">2</p>
-    <p class="sf-text" data-i18n="pair.api_step2"></p>
-    <p class="sf-num">3</p>
-    <p class="sf-text" data-i18n="pair.api_step3"></p>
-    <label class="homey-form-label" data-i18n="pair.url_daylog"></label>
-    <div class="sf-row"><input class="homey-form-input" readonly id="sf-url-daylog"><button class="homey-button-secondary-small" data-copy="sf-url-daylog" data-i18n="common.copy"></button></div>
-    <label class="homey-form-label" data-i18n="pair.url_event"></label>
-    <div class="sf-row"><input class="homey-form-input" readonly id="sf-url-event"><button class="homey-button-secondary-small" data-copy="sf-url-event" data-i18n="common.copy"></button></div>
-    <label class="homey-form-label" data-i18n="pair.url_user"></label>
-    <div class="sf-row"><input class="homey-form-input" readonly id="sf-url-user"><button class="homey-button-secondary-small" data-copy="sf-url-user" data-i18n="common.copy"></button></div>
-    <p class="sf-note" data-i18n="pair.url_secret"></p>
-    <p class="sf-num">4</p>
-    <p class="sf-text" data-i18n="pair.api_step4"></p>
-    <label class="homey-form-label" data-i18n="pair.url_privacy"></label>
-    <div class="sf-row"><input class="homey-form-input" readonly id="sf-url-privacy"><button class="homey-button-secondary-small" data-copy="sf-url-privacy" data-i18n="common.copy"></button></div>
-    <label class="homey-form-label" data-i18n="pair.url_terms"></label>
-    <div class="sf-row"><input class="homey-form-input" readonly id="sf-url-terms"><button class="homey-button-secondary-small" data-copy="sf-url-terms" data-i18n="common.copy"></button></div>
-    <p class="sf-num">5</p>
-    <p class="sf-text" data-i18n="pair.api_step5"></p>
-    <button class="homey-button-primary-full" id="sf-to-share" data-i18n="common.next"></button>
-    <div class="sf-gap"></div>
-    <button class="homey-button-transparent" data-goto="welcome" data-i18n="common.back"></button>
   </section>
 
   <section class="sf-step" data-step="share">
     <h1 class="homey-title" data-i18n="pair.share_title"></h1>
-    <p class="sf-text" data-i18n="pair.share_intro"></p>
-    <label class="homey-form-label" for="sf-sid" data-i18n="pair.sid"></label>
-    <input class="homey-form-input" id="sf-sid" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="sf-text" data-i18n="pair.share_how"></p>
+    <div class="sf-status" id="sf-status"></div>
+    <button class="homey-button-primary-full" id="sf-continue" data-i18n="pair.continue_anyway" hidden></button>
     <div class="sf-gap"></div>
-    <label class="homey-form-label" for="sf-token" data-i18n="pair.token"></label>
-    <input class="homey-form-input" id="sf-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="homey-button-secondary-full" id="sf-again" data-i18n="pair.open_again"></button>
     <div class="sf-gap"></div>
-    <button class="homey-button-primary-full" id="sf-signin" data-i18n="pair.sign_in"></button>
-    <p class="sf-note" data-i18n="pair.share_how"></p>
-    <div class="sf-status" id="sf-status" hidden></div>
-    <button class="homey-button-primary-full" id="sf-devices" data-i18n="pair.choose_devices" hidden></button>
-    <div class="sf-gap"></div>
-    <button class="homey-button-transparent" id="sf-already" data-i18n="pair.already_shared"></button>
-    <button class="homey-button-transparent" data-goto="api" data-i18n="common.back"></button>
+    <button class="homey-button-transparent" id="sf-back" data-i18n="common.back"></button>
   </section>
 </div>
 
@@ -88,6 +48,7 @@
     var root = document.getElementById('sf-root');
     var pollTimer = null;
     var waitingSince = null;
+    var LONG_WAIT_MS = 120000;
 
     function tr(key, tokens) { return Homey.__(key, tokens || {}); }
 
@@ -109,6 +70,10 @@
 
     function message(err) { return (err && err.message) || String(err || tr('errors.unexpected')); }
 
+    function stopPolling() {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    }
+
     function show(step) {
       root.querySelectorAll('.sf-step').forEach(function (el) {
         el.classList.toggle('sf-active', el.getAttribute('data-step') === step);
@@ -118,99 +83,75 @@
 
     function setStatus(text, kind) {
       var el = document.getElementById('sf-status');
-      el.hidden = !text;
-      el.textContent = text || '';
+      el.textContent = text;
       el.className = 'sf-status' + (kind ? ' sf-' + kind : '');
     }
 
-    function copy(inputId, button) {
-      var input = document.getElementById(inputId);
-      var done = function () {
-        var original = tr('common.copy');
-        button.textContent = tr('common.copied');
-        setTimeout(function () { button.textContent = original; }, 1500);
-      };
-      var fallback = function () {
-        input.focus();
-        input.select();
-        try { if (document.execCommand('copy')) done(); else Homey.alert(tr('common.copy_failed')); }
-        catch (e) { Homey.alert(tr('common.copy_failed')); }
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(input.value).then(done, fallback);
-      else fallback();
-    }
-
-    function loadSetup(emitName) {
-      Homey.showLoadingOverlay();
-      return call(emitName || 'get_setup').then(function (setup) {
-        Homey.hideLoadingOverlay();
-        if (!setup || !setup.configured) { show('blocked'); return; }
-        document.getElementById('sf-url-daylog').value = setup.urls.daylog;
-        document.getElementById('sf-url-event').value = setup.urls.event;
-        document.getElementById('sf-url-user').value = setup.urls.user;
-        document.getElementById('sf-url-privacy').value = setup.privacyUrl;
-        document.getElementById('sf-url-terms').value = setup.termsUrl;
-        root.setAttribute('data-safera', setup.saferaCloudUrl);
-        show('api');
-      }).catch(function (err) {
-        Homey.hideLoadingOverlay();
-        Homey.alert(message(err));
-      });
-    }
-
-    function stopPolling() {
-      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    function blocked(problem) {
+      var key = problem === 'not_configured' ? 'errors.not_configured' : 'errors.webhook_failed';
+      document.getElementById('sf-blocked-text').textContent = tr(key);
+      show('blocked');
     }
 
     function poll() {
       call('get_status').then(function (status) {
-        var devicesButton = document.getElementById('sf-devices');
-        if (status.userInfoAt || status.discovered > 0) {
-          setStatus(tr('pair.confirmed', { count: status.discovered }), 'ok');
-          devicesButton.hidden = status.discovered === 0;
-          return;
+        var proceed = document.getElementById('sf-continue');
+        proceed.hidden = true;
+        if (status.state === 'confirmed') {
+          if (status.available > 0) {
+            stopPolling();
+            Homey.showView('list_devices');
+          } else if (status.total > 0) {
+            setStatus(tr('pair.state_all_paired'), 'ok');
+          } else {
+            setStatus(tr('pair.state_none_shared'), 'bad');
+          }
+        } else if (status.state === 'listed') {
+          setStatus(tr('pair.state_listed'));
+          // Hvis Saferas bekreftelse skulle utebli, kan brukeren likevel gå videre til listen.
+          proceed.hidden = status.available === 0;
+        } else if (status.state === 'expired') {
+          stopPolling();
+          setStatus(tr('pair.state_expired'), 'bad');
+        } else {
+          var long = waitingSince && Date.now() - waitingSince > LONG_WAIT_MS;
+          setStatus(tr(long ? 'pair.state_waiting_long' : 'pair.state_waiting'));
         }
-        if (status.lastRejectedAt && waitingSince && status.lastRejectedAt >= waitingSince) {
-          setStatus(status.lastRejectedCategory === 'unauthorized'
-            ? tr('pair.rejected_unauthorized')
-            : tr('pair.rejected_other', { category: status.lastRejectedCategory }), 'bad');
-          return;
-        }
-        var long = waitingSince && Date.now() - waitingSince > 120000;
-        setStatus(tr(long ? 'pair.waiting_long' : 'pair.waiting'));
       }).catch(function () {});
     }
 
-    function startPolling() {
-      stopPolling();
-      waitingSince = Date.now();
-      setStatus(tr('pair.waiting'));
-      pollTimer = setInterval(poll, 3000);
+    function signIn() {
+      Homey.showLoadingOverlay();
+      call('start_sign_in').then(function (result) {
+        Homey.hideLoadingOverlay();
+        show('share');
+        setStatus(tr('pair.state_waiting'));
+        document.getElementById('sf-continue').hidden = true;
+        waitingSince = Date.now();
+        stopPolling();
+        pollTimer = setInterval(poll, 2500);
+        Homey.popup(result.url);
+      }).catch(function (err) {
+        Homey.hideLoadingOverlay();
+        call('get_setup').then(function (setup) {
+          if (!setup.ready || setup.problem) blocked(setup.problem);
+          else Homey.alert(message(err));
+        }).catch(function () { Homey.alert(message(err)); });
+      });
     }
 
     root.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = tr(el.getAttribute('data-i18n')); });
-    root.querySelectorAll('[data-copy]').forEach(function (button) {
-      button.addEventListener('click', function () { copy(button.getAttribute('data-copy'), button); });
-    });
-    root.querySelectorAll('[data-goto]').forEach(function (button) {
-      button.addEventListener('click', function () { show(button.getAttribute('data-goto')); });
-    });
 
-    document.getElementById('sf-start').addEventListener('click', function () { loadSetup('get_setup'); });
-    document.getElementById('sf-retry').addEventListener('click', function () { loadSetup('retry_webhook'); });
-    document.getElementById('sf-open').addEventListener('click', function () { Homey.popup(root.getAttribute('data-safera')); });
-    document.getElementById('sf-to-share').addEventListener('click', function () { show('share'); });
-    document.getElementById('sf-devices').addEventListener('click', function () { stopPolling(); Homey.showView('list_devices'); });
-    document.getElementById('sf-already').addEventListener('click', function () { stopPolling(); Homey.showView('list_devices'); });
-
-    document.getElementById('sf-signin').addEventListener('click', function () {
-      var tokenInput = document.getElementById('sf-token');
-      call('activation_link', { sid: document.getElementById('sf-sid').value, token: tokenInput.value }).then(function (result) {
-        // Tokenet har gjort jobben sin og skal ikke bli liggende i skjemaet.
-        tokenInput.value = '';
-        Homey.popup(result.url);
-        startPolling();
-      }).catch(function (err) { Homey.alert(message(err)); });
+    document.getElementById('sf-signin').addEventListener('click', signIn);
+    document.getElementById('sf-again').addEventListener('click', signIn);
+    document.getElementById('sf-back').addEventListener('click', function () { show('welcome'); });
+    document.getElementById('sf-continue').addEventListener('click', function () { stopPolling(); Homey.showView('list_devices'); });
+    document.getElementById('sf-retry').addEventListener('click', function () {
+      Homey.showLoadingOverlay();
+      call('retry').then(function (setup) {
+        Homey.hideLoadingOverlay();
+        if (setup.ready && !setup.problem) show('welcome'); else blocked(setup.problem);
+      }).catch(function (err) { Homey.hideLoadingOverlay(); Homey.alert(message(err)); });
     });
   })();
 </script>
